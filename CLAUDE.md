@@ -16,3 +16,4 @@ Sprache in UI-Texten (Übersetzungen `de` und `en`), Doku und Commits: Deutsch; 
 - **Keine Secrets, keine personenbezogenen Daten** (Namen, Adressen, Raumnamen mit Personen) in Code, Tests, Doku.
 - Tests mit `pytest-homeassistant-custom-component`; Lint mit `ruff`.
 - Schnittstellenänderungen der Knoten stehen in `Lueftungsknoten/docs/home-assistant.md`; diese Seite ist maßgeblich.
+- Lizenz: MIT (`LICENSE`). Fremdcode nur mit passender Lizenz übernehmen.

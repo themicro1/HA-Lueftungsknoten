@@ -28,4 +28,4 @@ Beschrieben im Knoten-Repository: [docs/home-assistant.md](https://github.com/th
 
 ## Lizenz
 
-Noch nicht festgelegt.
+[MIT](LICENSE)
