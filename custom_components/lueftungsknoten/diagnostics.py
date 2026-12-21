@@ -1,0 +1,69 @@
+"""Diagnose-Download: Knoten, Rollen, Eingänge, zuletzt gesendete Werte."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+from homeassistant.core import HomeAssistant
+
+from .hub import node_options
+
+if TYPE_CHECKING:
+    from . import LueftungsConfigEntry
+
+
+async def async_get_config_entry_diagnostics(
+    hass: HomeAssistant, entry: LueftungsConfigEntry
+) -> dict[str, Any]:
+    """Diagnose des Config-Entries (keine Bereichsnamen, keine Secrets)."""
+    hub = entry.runtime_data
+    nodes = []
+    for node in sorted(hub.nodes.values(), key=lambda n: n.name):
+        nodes.append(
+            {
+                "name": node.name,
+                "mac_ende": node.mac.replace(":", "")[-6:],
+                "esphome_name": node.esphome_name,
+                "version": node.version_text(hass),
+                "firmware_ok": node.firmware_ok(hass),
+                "verbunden": node.available(hass),
+                "busrolle": node.role(hass),
+                "stockwerk": node.value(hass, "floor"),
+                "adresse": node.number(hass, "address"),
+                "eingaenge": node.value(hass, "inputs"),
+                "raumlogik": node.value(hass, "room_logic"),
+                "eigener_raumsensor": node.has_own_room_sensor(hass),
+                "aktionen": {
+                    action: node.supports(hass, action)
+                    for action in ("aussenluft", "raumwerte", "anwesenheit")
+                },
+                "optionen": node_options(entry, node.mac),
+                "warnungen": hub.node_warnings(node),
+                "gesendet": {
+                    action: {
+                        "werte": sent.data,
+                        "zeit": sent.time.isoformat(),
+                        "ok": sent.ok,
+                        "fehler": sent.error,
+                    }
+                    for action, sent in hub.sent.get(node.mac, {}).items()
+                },
+                "entitaeten": dict(sorted(node.entities.items())),
+            }
+        )
+    return {
+        "optionen": {
+            "outdoor_temperature": hub.outdoor_temperature,
+            "outdoor_humidity": hub.outdoor_humidity,
+        },
+        "letzte_sendung": hub.last_send.isoformat() if hub.last_send else None,
+        "stockwerke": {
+            floor["key"]: {
+                "koordinator": floor["coordinator"],
+                "warnungen": floor["warnings"],
+                "knoten": [n["name"] for n in floor["nodes"]],
+            }
+            for floor in hub.overview()["floors"]
+        },
+        "knoten": nodes,
+    }

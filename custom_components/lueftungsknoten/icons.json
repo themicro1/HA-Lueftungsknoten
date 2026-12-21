@@ -1,0 +1,16 @@
+{
+  "entity": {
+    "sensor": {
+      "nodes_online": { "default": "mdi:fan" },
+      "last_send": { "default": "mdi:send-clock" },
+      "coordinator": { "default": "mdi:lan-connect" },
+      "air_balance": { "default": "mdi:scale-balance" },
+      "participants": { "default": "mdi:account-group" },
+      "floor_strength": { "default": "mdi:fan-speed-2" }
+    },
+    "binary_sensor": {
+      "address_conflict": { "default": "mdi:numeric-off" },
+      "bus_problem": { "default": "mdi:lan-disconnect" }
+    }
+  }
+}

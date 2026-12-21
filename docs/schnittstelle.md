@@ -49,3 +49,14 @@ Zustand, Raumlogik, Lüfterstärke aktuell, Betriebsart, Stärke Stockwerk, Luft
 am Bus, Adresskonflikt, Lüfter x innen/außen, Raumtemperatur/Luftfeuchte, Taupunkt, Fenster Taupunktreserve,
 Fenster Beschlaggefahr/nass/trocknen, Frost, Abtauen, Luftstrom, Abtaugrund, Letzte Phase, Letzter Zyklus,
 Wechselbedarf, WRG Lüfter x letzte Phase/Tagesmittel, Lüfterfehler, Thread Signal/Linkqualität.
+
+## Wie die Integration die Knoten findet
+
+- Gerät: ESPHome-Gerät mit `manufacturer: eigenbau`, `model: luefterknoten` (aus `esphome: project:
+  eigenbau.luefterknoten`); ersatzweise ein Gerät mit der Entität „Busrolle“.
+- Entitäten: über die `unique_id` der ESPHome-Integration `<MAC>/0/<typ>/<Name>` (z. B.
+  `…/0/text_sensor/Busrolle`), ersatzweise über den Originalnamen. Die Entity-IDs werden nie abgeleitet – sie
+  können umbenannt sein (z. B. mit Bereichspräfix).
+- Knotenname für die Aktionen: `device_name` im Config-Entry der ESPHome-Integration, ersatzweise „Hostname“.
+- Ab 2.10.0: Entität „Raumlogik“ vorhanden, Version aus „Konfiguration“ (sonst `sw_version` des Geräts) und die
+  Aktion ist in HA registriert.
