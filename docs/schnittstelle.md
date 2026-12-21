@@ -1,0 +1,51 @@
+# Schnittstelle der Lüftungsknoten (Kurzfassung)
+
+Maßgeblich ist [Lueftungsknoten/docs/home-assistant.md](https://github.com/themicro1/Lueftungsknoten/blob/main/docs/home-assistant.md).
+Stand Firmware 2.10.0.
+
+## Knoten erkennen
+
+- ESPHome-Geräte, deren Entitäten zur Komponente `luefterknoten` gehören. Merkmale: Diagnose-Entität „Konfiguration“
+  (Text beginnt mit der Firmwareversion, z. B. `2.10.0 · Twin · Spannung 7,5–15,2 V · …`), „Busrolle“, „Gerät“.
+- Firmware ≥ 2.10.0 (hat die API-Aktionen): Entität „Raumlogik“ vorhanden, Version in „Konfiguration“ ≥ 2.10.0.
+- Gerätetyp (Single/Twin) und Sensorausstattung stehen in „Konfiguration“ bzw. „Sensoren“.
+- Stockwerk („Stockwerk“, Unten/Oben) und Adresse („Adresse“, 1–14, 0 = nicht eingerichtet) sind Konfigurations-
+  Entitäten des Knotens.
+
+## Busrolle
+
+| Wert | Bedeutung | bekommt `aussenluft` |
+|---|---|---|
+| Koordinator | sendet SYNC für seinen Bus | ja |
+| Allein (Notbetrieb) | Koordinator ohne andere Knoten | ja |
+| Teilnehmer | folgt dem Koordinator | nein |
+| Suche | sucht den Bus | nein |
+| Nicht konfiguriert | Adresse 0 | nein |
+
+Je Stockwerk gibt es höchstens einen Koordinator. Die Rolle kann wechseln (Ausfall, neue Knoten) – vor jedem Senden
+neu bestimmen.
+
+## API-Aktionen
+
+Dienstname: `esphome.<knotenname>_<aktion>`, Knotenname = ESPHome-`name` mit `_` statt `-` (nicht die Entity-ID:
+aus `d-4-lueftung-bb3884` wird `esphome.d_4_lueftung_bb3884_aussenluft`, die Entitäten heißen dagegen
+`sensor.d_4_luftung_bb3884_…`). Zuverlässig ist der Knotenname aus dem ESPHome-Gerätenamen bzw. dem
+Config-Entry der ESPHome-Integration.
+
+| Aktion | Felder | Ziel |
+|---|---|---|
+| `aussenluft` | `temperatur: float` (°C), `feuchte: float` (% rF) | Koordinator je Bus |
+| `raumwerte` | `temperatur: float`, `feuchte: float` | Knoten ohne eigenen SHT45/SCD41 |
+| `anwesenheit` | `anwesend: bool` | Knoten mit Raumlogik |
+
+- Senden alle 5 min und bei Änderung. Jeder Wert gilt im Knoten 30 min.
+- Unbekannt: Wert außerhalb des gültigen Bereichs senden (z. B. `-999`).
+- Ob ein Knoten eigene Raumwerte hat, zeigt die Diagnose „Eingänge“ („Raum eigener Sensor“) bzw. „Sensoren“.
+- „Eingänge“ zeigt nach dem Senden die Herkunft (HA / Bus / eigener Sensor) – zur Kontrolle.
+
+## Wichtige Entitäten für die Anzeige
+
+Zustand, Raumlogik, Lüfterstärke aktuell, Betriebsart, Stärke Stockwerk, Luftbilanz Stockwerk, Busrolle, Teilnehmer
+am Bus, Adresskonflikt, Lüfter x innen/außen, Raumtemperatur/Luftfeuchte, Taupunkt, Fenster Taupunktreserve,
+Fenster Beschlaggefahr/nass/trocknen, Frost, Abtauen, Luftstrom, Abtaugrund, Letzte Phase, Letzter Zyklus,
+Wechselbedarf, WRG Lüfter x letzte Phase/Tagesmittel, Lüfterfehler, Thread Signal/Linkqualität.

@@ -1,0 +1,55 @@
+# Übergangslösung bis zur Integration: sendet die fehlenden Werte an Lüfterknoten ab Firmware 2.10.0.
+# Entitäten anpassen. Außenluft nur an den Koordinator jedes Busses (Busrolle), Raumwerte an Knoten ohne eigenen
+# Raumsensor, Anwesenheit an Knoten mit Raumlogik. Knoten älterer Firmware (keine Entität "Raumlogik") werden
+# übersprungen. Wird durch die Integration ersetzt.
+alias: "Lüftung: Werte an die Lüfterknoten senden"
+mode: restart
+triggers:
+  - trigger: time_pattern
+    minutes: "/5"
+  - trigger: homeassistant
+    event: start
+  - trigger: state
+    entity_id: [sensor.aussen_temperatur, sensor.aussen_luftfeuchte]
+  - trigger: state
+    entity_id: [light.bad_decke, light.bad_spiegel]
+    to: ["on", "off"]
+  - trigger: state
+    entity_id: [sensor.d_4_luftung_bb3884_busrolle]
+variables:
+  knoten:
+    - name: d_4_lueftung_bb3884                       # ESPHome-Knotenname mit _
+      rolle: sensor.d_4_luftung_bb3884_busrolle
+      logik: sensor.d_4_luftung_bb3884_raumlogik
+      lichter: [light.bad_decke, light.bad_spiegel]   # Anwesenheit = ein Licht an
+    - name: o_1_lueftung_bb4e28
+      rolle: sensor.o_1_luftung_bb4e28_busrolle
+      logik: sensor.o_1_luftung_bb4e28_raumlogik
+      raum_t: sensor.zimmer_thermostat_temperatur     # Knoten ohne eigenen Raumsensor
+      raum_rh: sensor.zimmer_thermostat_luftfeuchte
+actions:
+  - repeat:
+      for_each: "{{ knoten }}"
+      sequence:
+        - if: "{{ has_value(repeat.item.logik) }}"        # nur Knoten ab 2.10.0
+          then:
+            - if: "{{ states(repeat.item.rolle) in ['Koordinator', 'Allein (Notbetrieb)'] }}"
+              then:
+                - action: "esphome.{{ repeat.item.name }}_aussenluft"
+                  data:
+                    temperatur: "{{ states('sensor.aussen_temperatur') | float(-999) }}"
+                    feuchte: "{{ states('sensor.aussen_luftfeuchte') | float(-999) }}"
+                  continue_on_error: true
+            - if: "{{ repeat.item.raum_t is defined }}"
+              then:
+                - action: "esphome.{{ repeat.item.name }}_raumwerte"
+                  data:
+                    temperatur: "{{ states(repeat.item.raum_t) | float(-999) }}"
+                    feuchte: "{{ states(repeat.item.raum_rh) | float(-999) }}"
+                  continue_on_error: true
+            - if: "{{ repeat.item.lichter is defined }}"
+              then:
+                - action: "esphome.{{ repeat.item.name }}_anwesenheit"
+                  data:
+                    anwesend: "{{ repeat.item.lichter | select('is_state', 'on') | list | count > 0 }}"
+                  continue_on_error: true
