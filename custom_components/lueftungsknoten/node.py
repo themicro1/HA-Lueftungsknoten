@@ -205,8 +205,16 @@ class Node:
         """Knoten misst Raumtemperatur/-feuchte selbst (SHT45/SCD41)."""
         inputs = self.value(hass, "inputs")
         if inputs is not None and "Raum " in inputs:
-            return "Raum eigener Sensor" in inputs
+            # auch "Raum HA (eigener Sensor ausgefallen)", ab Firmware 2.10.2
+            return "eigener Sensor" in inputs
         return "room_humidity" in self.entities
+
+    def owns(self, hass: HomeAssistant, entity_id: str | None) -> bool:
+        """Entität gehört zum Gerät des Knotens (auch Helfer, die an ihm hängen)."""
+        if not entity_id:
+            return False
+        entry = er.async_get(hass).async_get(entity_id)
+        return entry is not None and entry.device_id == self.device_id
 
     def unconfigured(self, hass: HomeAssistant) -> bool:
         """Adresse 0: Knoten bleibt still."""

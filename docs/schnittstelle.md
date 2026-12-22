@@ -35,12 +35,17 @@ Config-Entry der ESPHome-Integration.
 | Aktion | Felder | Ziel |
 |---|---|---|
 | `aussenluft` | `temperatur: float` (°C), `feuchte: float` (% rF) | Koordinator je Bus |
-| `raumwerte` | `temperatur: float`, `feuchte: float` | Knoten ohne eigenen SHT45/SCD41 |
+| `raumwerte` | `temperatur: float`, `feuchte: float` | alle Knoten mit bekannter Quelle; ein eigener SHT45/SCD41 hat im Knoten Vorrang, solange er misst (Ersatz bei Ausfall ab 2.10.2) |
 | `anwesenheit` | `anwesend: bool` | Knoten mit Raumlogik |
 
 - Senden alle 5 min und bei Änderung. Jeder Wert gilt im Knoten 30 min.
 - Unbekannt: Wert außerhalb des gültigen Bereichs senden (z. B. `-999`).
-- Ob ein Knoten eigene Raumwerte hat, zeigt die Diagnose „Eingänge“ („Raum eigener Sensor“) bzw. „Sensoren“.
+- Ob ein Knoten eigene Raumwerte hat, zeigt die Diagnose „Eingänge“ („Raum eigener Sensor“, bei Ausfall ab
+  2.10.2 „Raum HA (eigener Sensor ausgefallen)“) bzw. „Sensoren“.
+- Entitäten am Gerät des Knotens sind keine Quelle für seine Raumwerte.
+- Reicht die Quelle nur den Messwert des Knotens weiter (z. B. ein Thermostat, das dessen Feuchte übernimmt), gehen
+  beide Raumwerte als unbekannt raus. Erkannt wird das am ungerundet gleichen Wert; gerundet weitergereichte Werte
+  fallen nicht auf. Dann eine andere Quelle wählen.
 - „Eingänge“ zeigt nach dem Senden die Herkunft (HA / Bus / eigener Sensor) – zur Kontrolle.
 
 ## Wichtige Entitäten für die Anzeige
@@ -63,16 +68,16 @@ Wechselbedarf, WRG Lüfter x letzte Phase/Tagesmittel, Lüfterfehler, Thread Sig
 
 ## Raumeigenschaften
 
-Optional, ab Raumeigenschaften 0.3.0 (`ha_room_properties`, API current 3 / compatible 2):
+Optional, ab Raumeigenschaften 0.4.0 (`ha_room_properties`, API current 4 / compatible 3):
 
 - Gelesen über `custom_components.ha_room_properties.api.query()` (Abfrage nach Namen, `API_VERSION` ≥ 2):
   `query(hass, "climate", ["climate_entity"], area_id=…, include_shared=False)` (Raumwerte aus
   `current_temperature`/`current_humidity` dieser Entität, wenn im Options-Flow nichts gewählt ist) und
   `query(hass, "window", ["name", "kind", "contacts", "covers", "actuators"], area_id=…)`; neu gelesen bei
   `SIGNAL_UPDATED`. Ältere Raumeigenschaften (typisierte API) werden nicht benutzt.
-- API-Versionen: `api.check_version(3, 2)` („ok“, „newer“, „incompatible“), sonst
+- API-Versionen: `api.check_version(4, 3)` („ok“, „newer“, „incompatible“), sonst
   `API_VERSION_CURRENT`/`API_VERSION_COMPATIBLE`, früher nur `API_VERSION` (gilt für beide; compatible erst ab 2).
-  Erwartet: current 3, compatible 2
+  Erwartet: current 4, compatible 3
   (`room_properties.py`: `EXPECTED_CURRENT`, `EXPECTED_COMPATIBLE`). current anders → Warnung; compatible anders
   → Warnung, keine Aufrufe mehr, gespeicherte Raumdaten (`.storage/lueftungsknoten.room_properties`). Warnung beim
   Start und täglich (Log, Reparatur `room_properties_api`). Übersicht: `room_properties_api` = `ok`,

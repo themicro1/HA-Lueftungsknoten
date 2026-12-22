@@ -4,7 +4,7 @@ Home-Assistant-Integration (Custom Component, HACS) für die
 [Lüftungsknoten](https://github.com/themicro1/Lueftungsknoten) – ESPHome-Knoten (ESP32-C6, Thread, RS-485), die
 dezentrale inVENTer-Lüfter mit Wärmerückgewinnung steuern.
 
-> **Status: 0.3.1 (Stockwerke aus den Knoten, Anbindung an Raumeigenschaften).** Getestet mit nachgebildeten Knoten (pytest), noch nicht im echten Haus.
+> **Status: 0.4.0 (Raumwerte an alle Knoten, Stockwerke aus den Knoten, Anbindung an Raumeigenschaften).** Getestet mit nachgebildeten Knoten (pytest), noch nicht im echten Haus.
 > Bis zum Umstieg übernimmt eine Automation die Aufgabe: [`beispiele/uebergang-automation.yaml`](beispiele/uebergang-automation.yaml).
 
 ## Aufgabe
@@ -15,7 +15,8 @@ Home Assistant weiter. Die Integration ergänzt, was die Knoten nicht selbst kö
 1. **Fehlende Werte senden** (API-Aktionen der Knoten, Firmware ≥ 2.10.0):
    - Außentemperatur und -feuchte **nur an den Koordinator jedes Busses** (Busrolle „Koordinator“ oder
      „Allein (Notbetrieb)“) – er verteilt sie über den Bus. Die Rolle wird vor jedem Senden neu gelesen.
-   - Raumtemperatur und -feuchte an Knoten **ohne** eigenen Raumsensor.
+   - Raumtemperatur und -feuchte an jeden Knoten mit bekannter Quelle, auch mit eigenem Raumsensor: Der Knoten
+     nimmt seinen eigenen Wert, ab Firmware 2.10.2 den gesendeten als Ersatz, wenn der Sensor ausfällt.
    - Anwesenheit je Knoten („eine Quelle an = jemand da“).
 2. **Informationen bündeln und anzeigen**: Geräte je Stockwerk, Hausübersicht, Lovelace-Karte, Diagnose.
 
@@ -38,7 +39,7 @@ eigene Verbindung zu den Knoten.
 | Menüpunkt | Inhalt |
 |---|---|
 | Außenluft | Quellen ändern |
-| Knoten einstellen | Knoten wählen, dann **Raumwerte** (nur ohne eigenen Raumsensor: Temperatur und Feuchte vom selben Gerät, z. B. Raumthermostat) und **Anwesenheit** (Lichter, Bewegungs-/Präsenzmelder, Personen, Zonen …). Vorschlag aus dem Bereich des Knotens. |
+| Knoten einstellen | Knoten wählen, dann **Raumwerte** (Temperatur und Feuchte vom selben Gerät, z. B. Raumthermostat, nicht vom Knoten selbst; bei eigenem Raumsensor als Ersatz) und **Anwesenheit** (Lichter, Bewegungs-/Präsenzmelder, Personen, Zonen …). Vorschlag aus dem Bereich des Knotens. |
 | Speichern und schließen | übernimmt alle Änderungen |
 
 Knoten erkennt die Integration selbst: ESPHome-Geräte mit Hersteller `eigenbau`, Modell `luefterknoten`
@@ -50,7 +51,7 @@ umbenannte Entity-IDs stören nicht. Knoten unter Firmware 2.10.0 werden angezei
 | Aktion | an | wann |
 |---|---|---|
 | `aussenluft` | Knoten mit Busrolle Koordinator / Allein (Notbetrieb) | alle 5 min; bei Änderung ≥ 0,2 K bzw. ≥ 1 % rF (höchstens alle 30 s); sofort bei Rollenwechsel oder wenn ein Knoten wieder verbunden ist |
-| `raumwerte` | Knoten ohne eigenen Raumsensor mit gewählter Quelle oder Thermostat aus Raumeigenschaften | wie oben |
+| `raumwerte` | alle Knoten mit gewählter Quelle oder Thermostat aus Raumeigenschaften (nie der Messwert des Knotens selbst) | wie oben |
 | `anwesenheit` | Knoten mit gewählten Quellen | sofort bei Änderung, alle 5 min |
 
 - Unbekannter Wert (Quelle nicht verfügbar) → `-999`; der Knoten rechnet dann ohne ihn.
@@ -60,11 +61,11 @@ umbenannte Entity-IDs stören nicht. Knoten unter Firmware 2.10.0 werden angezei
 ## Raumeigenschaften
 
 Ist die Integration [Raumeigenschaften](https://github.com/themicro1/HA-Room-Properties) (`ha_room_properties`,
-ab 0.3.0) eingerichtet, arbeiten beide zusammen. Ohne sie läuft alles wie bisher.
+ab 0.4.0) eingerichtet, arbeiten beide zusammen. Ohne sie läuft alles wie bisher.
 
 **Lesen** (je Bereich eines Knotens):
 
-- **Raumwerte:** Ist für einen Knoten ohne eigenen Raumsensor im Options-Flow nichts gewählt, kommen Temperatur und
+- **Raumwerte:** Ist für einen Knoten im Options-Flow nichts gewählt, kommen Temperatur und
   Feuchte vom Thermostat bzw. der Heizungsgruppe des Raums (Element Heizen/Kühlen, Attribute
   `current_temperature`/`current_humidity` desselben Geräts). Eine eigene Auswahl geht immer vor.
 - **Fenster:** offen/gekippt aus den Kontakten der Fenster des Raums; die Karte zeigt „Fenster offen/gekippt“,
@@ -91,7 +92,8 @@ steht dort, welche Geräte es im Raum gibt und in welcher Entität ihre wichtige
 
 **API-Version:** Raumeigenschaften nennt eine Version „current“ (steigt mit jeder neuen oder geänderten
 Funktion) und „compatible“ (steigt nur, wenn etwas wegfällt oder sich anders verhält). Lüftungsknoten ist für
-current 3 / compatible 2 gebaut (current 3 bringt das Anbieten der Knoten).
+current 4 / compatible 3 gebaut, also Raumeigenschaften ab 0.4.0. Beide zusammen aktualisieren und HA einmal neu
+starten; solange nur eine von beiden neu ist, gelten die gespeicherten Raumdaten.
 
 - **current weicht ab:** Warnung im Log und als Reparatur-Hinweis, sonst läuft alles normal.
 - **compatible passt nicht:** zusätzlich wird Raumeigenschaften nicht mehr abgefragt und die Knoten werden dort

@@ -107,6 +107,21 @@ def _float_or_unknown(hass: HomeAssistant, entity_id: str | None) -> float:
         return UNKNOWN_VALUE
 
 
+def _passed_through(hass: HomeAssistant, value: Any, own_entity: str | None) -> bool:
+    """Wert ist der Messwert des Knotens selbst, nur weitergereicht (z. B. von einem Thermostat).
+
+    Nur bei mehr als zwei Nachkommastellen: Gerundete Werte zweier Sensoren können zufällig gleich sein.
+    """
+    state = hass.states.get(own_entity) if own_entity else None
+    if state is None or value is None:
+        return False
+    try:
+        own, other = float(state.state), float(value)
+    except (TypeError, ValueError):
+        return False
+    return own == other and round(own, 2) != own
+
+
 def _attribute_or_unknown(hass: HomeAssistant, entity_id: str | None, attribute: str) -> float:
     state = hass.states.get(entity_id) if entity_id else None
     if state is None:
@@ -406,7 +421,7 @@ class LueftungsHub:
                     sent_any |= await self._send(node, ACTION_OUTDOOR, outdoor, node_force)
                 if (
                     ACTION_ROOM in actions
-                    and not node.has_own_room_sensor(self.hass)
+                    # auch mit eigenem Raumsensor: Die Firmware entscheidet, welchen Wert sie nimmt
                     and (room := self.room_values(node)) is not None
                 ):
                     sent_any |= await self._send(node, ACTION_ROOM, room, node_force)
@@ -452,31 +467,51 @@ class LueftungsHub:
     def room_sources(self, node: Node) -> dict[str, str | None]:
         """Woher die Raumwerte kommen: eigene Auswahl, sonst Thermostat aus Raumeigenschaften.
 
+        Entitäten des Knotens selbst zählen nicht: Er bekäme sonst seinen eigenen Messwert als Ersatz zurück.
         Rückgabe: {"temperature": entity_id, "humidity": entity_id, "climate": entity_id}; nur eines von
         Auswahl (temperature/humidity) oder climate ist gesetzt.
         """
         opts = node_options(self.entry, node.mac)
-        if opts.get(CONF_ROOM_TEMPERATURE) or opts.get(CONF_ROOM_HUMIDITY):
-            return {"temperature": opts.get(CONF_ROOM_TEMPERATURE), "humidity": opts.get(CONF_ROOM_HUMIDITY)}
+        temperature, humidity = opts.get(CONF_ROOM_TEMPERATURE), opts.get(CONF_ROOM_HUMIDITY)
+        if (temperature or humidity) and not (
+            node.owns(self.hass, temperature) or node.owns(self.hass, humidity)
+        ):
+            return {"temperature": temperature, "humidity": humidity}
         room = self.room_properties.room(node)
-        if room is not None and room.climate_entity:
+        if room is not None and room.climate_entity and not node.owns(self.hass, room.climate_entity):
             return {"climate": room.climate_entity}
         return {}
 
     def room_values(self, node: Node) -> dict[str, float] | None:
-        """Raumwerte für die Aktion raumwerte, None ohne Quelle."""
+        """Raumwerte für die Aktion raumwerte, None ohne Quelle.
+
+        Reicht die Quelle nur den Messwert des Knotens weiter, sind beide Werte unbekannt: Als Ersatz für
+        den eigenen Sensor taugt sie nicht, beim Ausfall bliebe der letzte Wert stehen.
+        """
         sources = self.room_sources(node)
         if climate := sources.get("climate"):
-            return {
+            state = self.hass.states.get(climate)
+            attributes = state.attributes if state else {}
+            raw = (attributes.get("current_temperature"), attributes.get("current_humidity"))
+            values = {
                 "temperatur": _attribute_or_unknown(self.hass, climate, "current_temperature"),
                 "feuchte": _attribute_or_unknown(self.hass, climate, "current_humidity"),
             }
-        if sources.get("temperature") or sources.get("humidity"):
-            return {
+        elif sources.get("temperature") or sources.get("humidity"):
+            raw = tuple(
+                state.state if (state := self.hass.states.get(source or "")) else None
+                for source in (sources.get("temperature"), sources.get("humidity"))
+            )
+            values = {
                 "temperatur": _float_or_unknown(self.hass, sources.get("temperature")),
                 "feuchte": _float_or_unknown(self.hass, sources.get("humidity")),
             }
-        return None
+        else:
+            return None
+        own = (node.entity_id("room_temperature"), node.entity_id("room_humidity"))
+        if any(_passed_through(self.hass, *pair) for pair in zip(raw, own, strict=True)):
+            return dict.fromkeys(values, UNKNOWN_VALUE)
+        return values
 
     def room_overview(self, node: Node) -> dict[str, Any] | None:
         """Raum des Knotens aus Raumeigenschaften: Thermostat, Fenster (offen/gekippt), Behang."""

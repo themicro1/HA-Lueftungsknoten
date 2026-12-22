@@ -10,7 +10,7 @@ from types import ModuleType, SimpleNamespace
 from typing import Any
 
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import area_registry as ar, issue_registry as ir
+from homeassistant.helpers import area_registry as ar, entity_registry as er, issue_registry as ir
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.util import dt as dt_util
 import pytest
@@ -52,8 +52,8 @@ class FakeResult:
 class FakeApi(ModuleType):
     """Nachgebildetes ``custom_components.ha_room_properties.api`` (API_VERSION 2)."""
 
-    API_VERSION_CURRENT = 3
-    API_VERSION_COMPATIBLE = 2
+    API_VERSION_CURRENT = 4
+    API_VERSION_COMPATIBLE = 3
     SIGNAL_UPDATED = SIGNAL
     SourceElement = SourceElement
 
@@ -122,6 +122,46 @@ async def test_room_values_from_thermostat(hass: HomeAssistant, fake_api: FakeAp
     hub = hass.config_entries.async_entries("lueftungsknoten")[0].runtime_data
     await hub.async_send(force=False)
     assert calls_of(node, "raumwerte") == [{"temperatur": 22.0, "feuchte": 46.0}]
+
+
+async def test_climate_of_the_node_itself_is_no_source(hass: HomeAssistant, fake_api: FakeApi) -> None:
+    """Mit eigenem Sensor vom Thermostat; hängt die climate-Entität am Knoten selbst, wird nichts gesendet."""
+    area = ar.async_get(hass).async_create("Raum A").id
+    node = add_node(hass, "x-1-lueftung-aa0001", "AA:00:00:00:00:01", area_id=area, room_sensor=True)
+    climate = er.async_get(hass).async_get_or_create("climate", "test", "c").entity_id
+    hass.states.async_set(climate, "auto", {"current_temperature": 20.6, "current_humidity": 46})
+    fake_api.add("climate", area, climate_entity=climate)
+    entry = await setup_integration(hass)
+    assert calls_of(node, "raumwerte") == [{"temperatur": 20.6, "feuchte": 46.0}]
+
+    er.async_get(hass).async_update_entity(climate, device_id=node.device_id)
+    node.calls.clear()
+    await entry.runtime_data.async_send(force=True)
+    assert calls_of(node, "raumwerte") == []
+
+
+async def test_thermostat_passing_on_own_value_is_no_source(hass: HomeAssistant, fake_api: FakeApi) -> None:
+    """Reicht ein fremdes Thermostat den Messwert des Knotens weiter, gehen beide Werte als unbekannt raus."""
+    area = ar.async_get(hass).async_create("Raum A").id
+    node = add_node(hass, "x-1-lueftung-aa0001", "AA:00:00:00:00:01", area_id=area, room_sensor=True)
+    fake_api.add("climate", area, climate_entity="climate.group_a")
+    hass.states.async_set("climate.group_a", "auto", {"current_temperature": 22.1, "current_humidity": 46})
+    entry = await setup_integration(hass)
+    own = entry.runtime_data.nodes["aa:00:00:00:00:01"].entity_id("room_humidity")
+
+    hass.states.async_set(own, "54.8625183105469")
+    passed_on = {"current_temperature": 22.1, "current_humidity": 54.8625183105469}
+    hass.states.async_set("climate.group_a", "auto", passed_on)
+    node.calls.clear()
+    await entry.runtime_data.async_send(force=True)
+    assert calls_of(node, "raumwerte") == [{"temperatur": -999.0, "feuchte": -999.0}]
+
+    # Gleiche gerundete Werte zweier Sensoren sind Zufall
+    hass.states.async_set(own, "46.0")
+    hass.states.async_set("climate.group_a", "auto", {"current_temperature": 22.1, "current_humidity": 46})
+    node.calls.clear()
+    await entry.runtime_data.async_send(force=True)
+    assert calls_of(node, "raumwerte") == [{"temperatur": 22.1, "feuchte": 46.0}]
 
 
 async def test_own_choice_beats_room_properties(hass: HomeAssistant, fake_api: FakeApi) -> None:
@@ -242,7 +282,7 @@ async def test_current_differs_warns_and_keeps_working(
     hass: HomeAssistant, fake_api: FakeApi, caplog: pytest.LogCaptureFixture
 ) -> None:
     """Abweichendes „current“: Warnung (Log, Reparatur), sonst läuft alles normal."""
-    fake_api.API_VERSION_CURRENT = 4
+    fake_api.API_VERSION_CURRENT = 5
     area = ar.async_get(hass).async_create("Raum A").id
     hass.states.async_set("climate.group_a", "auto", {"current_temperature": 20.6, "current_humidity": 46})
     fake_api.add("climate", area, climate_entity="climate.group_a")
@@ -250,7 +290,7 @@ async def test_current_differs_warns_and_keeps_working(
     await setup_integration(hass)
     assert calls_of(node, "raumwerte") == [{"temperatur": 20.6, "feuchte": 46.0}]
     assert "lueftungsknoten" in fake_api.sources
-    assert "andere API-Version (current 4, erwartet 3)" in caplog.text
+    assert "andere API-Version (current 5, erwartet 4)" in caplog.text
     issue = ir.async_get(hass).async_get_issue("lueftungsknoten", "room_properties_api")
     assert issue is not None and issue.translation_key == "room_properties_current_differs"
     assert build_overview(hass)["room_properties_api"] == "current_differs"
@@ -260,8 +300,8 @@ async def test_incompatible_uses_stored_values(
     hass: HomeAssistant, fake_api: FakeApi, hass_storage: dict[str, Any], caplog: pytest.LogCaptureFixture
 ) -> None:
     """Anderes „compatible“: API nicht aufrufen, mit gespeicherten Raumdaten weiter, warnen."""
-    fake_api.API_VERSION_CURRENT = 5
-    fake_api.API_VERSION_COMPATIBLE = 3
+    fake_api.API_VERSION_CURRENT = 6
+    fake_api.API_VERSION_COMPATIBLE = 4
     area = ar.async_get(hass).async_create("Raum A").id
     hass_storage[STORE_KEY] = _stored_room(area)
     hass.states.async_set("climate.group_a", "auto", {"current_temperature": 21.0, "current_humidity": 44})
@@ -271,7 +311,7 @@ async def test_incompatible_uses_stored_values(
     await setup_integration(hass)
     assert calls_of(node, "raumwerte") == [{"temperatur": 21.0, "feuchte": 44.0}]
     assert fake_api.sources == {}
-    assert "nicht kompatibel (compatible 3, erwartet 2)" in caplog.text
+    assert "nicht kompatibel (compatible 4, erwartet 3)" in caplog.text
     issue = ir.async_get(hass).async_get_issue("lueftungsknoten", "room_properties_api")
     assert issue is not None and issue.translation_key == "room_properties_incompatible"
     assert build_overview(hass)["room_properties_api"] == "incompatible"
@@ -318,6 +358,6 @@ async def test_check_version_of_room_properties_is_used(hass: HomeAssistant, fak
     fake_api.check_version = check_version  # type: ignore[attr-defined]
     add_node(hass, "x-1-lueftung-aa0001", "AA:00:00:00:00:01")
     await setup_integration(hass)
-    assert asked and asked[0] == (3, 2)
+    assert asked and asked[0] == (4, 3)
     assert build_overview(hass)["room_properties_api"] == "incompatible"
     assert fake_api.sources == {}
