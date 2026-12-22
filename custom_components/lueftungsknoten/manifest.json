@@ -1,7 +1,7 @@
 {
   "domain": "lueftungsknoten",
   "name": "Lüftungsknoten",
-  "after_dependencies": ["esphome", "frontend", "http", "websocket_api"],
+  "after_dependencies": ["esphome", "frontend", "ha_room_properties", "http", "websocket_api"],
   "codeowners": ["@themicro1"],
   "config_flow": true,
   "dependencies": [],
@@ -11,5 +11,5 @@
   "issue_tracker": "https://github.com/themicro1/HA-Lueftungsknoten/issues",
   "requirements": [],
   "single_config_entry": true,
-  "version": "0.1.0"
+  "version": "0.2.0"
 }
