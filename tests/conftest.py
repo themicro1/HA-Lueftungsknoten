@@ -48,6 +48,9 @@ LOGIC_ENTITIES = [
 ROOM_SENSOR = [
     ("sensor", "Raumtemperatur", "sensor", "21.5"),
     ("sensor", "Luftfeuchte", "sensor", "55"),
+    ("sensor", "Fenster Randtemperatur", "sensor", "11.6"),
+    ("sensor", "Lüfter 1 innen", "sensor", "20.8"),
+    ("sensor", "Lüfter 1 außen", "sensor", "5.2"),
 ]
 
 
