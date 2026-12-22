@@ -11,6 +11,7 @@ from homeassistant.helpers import config_validation as cv, device_registry as dr
 from homeassistant.helpers.typing import ConfigType
 
 from .const import CARD_URL, DOMAIN, HOUSE_SCOPE, VERSION
+from .entity import async_register_house
 from .hub import LueftungsHub
 from .websocket import async_register_websocket
 
@@ -49,6 +50,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: LueftungsConfigEntry) ->
     await hub.async_setup()
     entry.runtime_data = hub
     entry.async_on_unload(entry.add_update_listener(_async_options_updated))
+    async_register_house(hub)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
 

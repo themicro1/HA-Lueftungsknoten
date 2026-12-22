@@ -1,2 +1,4 @@
 pytest-homeassistant-custom-component
+# Neuestes habluetooth passt nicht zum Test-Plugin; gleiche Version wie in Home Assistant
+habluetooth==7.1.2; python_version >= "3.14"
 ruff
