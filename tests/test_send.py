@@ -109,8 +109,8 @@ async def test_change_threshold(hass: HomeAssistant) -> None:
     assert calls_of(a, "aussenluft")[-1] == {"temperatur": 4.5, "feuchte": 70.0}
 
 
-async def test_room_values_only_without_own_sensor(hass: HomeAssistant) -> None:
-    """Raumwerte nur an Knoten ohne eigenen SHT45/SCD41."""
+async def test_room_values_to_all_nodes(hass: HomeAssistant) -> None:
+    """Raumwerte an jeden Knoten mit Quelle, auch mit eigenem SHT45/SCD41 (die Firmware entscheidet)."""
     hass.states.async_set("sensor.thermo_t", "20.4")
     hass.states.async_set("sensor.thermo_rh", "48")
     plain = add_node(hass, "x-1-lueftung-000001", MAC_A, role="Teilnehmer")
@@ -118,7 +118,26 @@ async def test_room_values_only_without_own_sensor(hass: HomeAssistant) -> None:
     source = {CONF_ROOM_TEMPERATURE: "sensor.thermo_t", CONF_ROOM_HUMIDITY: "sensor.thermo_rh"}
     await setup_integration(hass, nodes={MAC_A: source, MAC_B: source})
     assert calls_of(plain, "raumwerte") == [{"temperatur": 20.4, "feuchte": 48.0}]
-    assert calls_of(own, "raumwerte") == []
+    assert calls_of(own, "raumwerte") == [{"temperatur": 20.4, "feuchte": 48.0}]
+
+
+async def test_node_never_gets_its_own_values(hass: HomeAssistant) -> None:
+    """Der eigene Sensor des Knotens ist kein Ersatz für sich selbst."""
+    node = add_node(hass, "x-1-lueftung-000001", MAC_A, room_sensor=True)
+    source = {CONF_ROOM_TEMPERATURE: node.eid("Raumtemperatur"), CONF_ROOM_HUMIDITY: node.eid("Luftfeuchte")}
+    await setup_integration(hass, nodes={MAC_A: source})
+    assert calls_of(node, "raumwerte") == []
+
+
+async def test_failed_own_sensor_still_counts_as_own(hass: HomeAssistant) -> None:
+    """Meldet die Firmware den Ausfall, bleibt es ein Knoten mit eigenem Raumsensor."""
+    text = "Außen HA · Taupunkt außen HA · Raum HA (eigener Sensor ausgefallen) · Anwesenheit nein"
+    add_node(hass, "x-1-lueftung-000001", MAC_A, room_sensor=True, inputs=text)
+    add_node(hass, "x-2-lueftung-000002", MAC_B, inputs=text.replace(" (eigener Sensor ausgefallen)", ""))
+    entry = await setup_integration(hass)
+    nodes = entry.runtime_data.nodes
+    assert nodes[MAC_A].has_own_room_sensor(hass)
+    assert not nodes[MAC_B].has_own_room_sensor(hass)
 
 
 async def test_presence_any_on(hass: HomeAssistant) -> None:

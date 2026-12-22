@@ -406,7 +406,7 @@ class LueftungsHub:
                     sent_any |= await self._send(node, ACTION_OUTDOOR, outdoor, node_force)
                 if (
                     ACTION_ROOM in actions
-                    and not node.has_own_room_sensor(self.hass)
+                    # auch mit eigenem Raumsensor: Die Firmware entscheidet, welchen Wert sie nimmt
                     and (room := self.room_values(node)) is not None
                 ):
                     sent_any |= await self._send(node, ACTION_ROOM, room, node_force)
@@ -452,14 +452,18 @@ class LueftungsHub:
     def room_sources(self, node: Node) -> dict[str, str | None]:
         """Woher die Raumwerte kommen: eigene Auswahl, sonst Thermostat aus Raumeigenschaften.
 
+        Entitäten des Knotens selbst zählen nicht: Er bekäme sonst seinen eigenen Messwert als Ersatz zurück.
         Rückgabe: {"temperature": entity_id, "humidity": entity_id, "climate": entity_id}; nur eines von
         Auswahl (temperature/humidity) oder climate ist gesetzt.
         """
         opts = node_options(self.entry, node.mac)
-        if opts.get(CONF_ROOM_TEMPERATURE) or opts.get(CONF_ROOM_HUMIDITY):
-            return {"temperature": opts.get(CONF_ROOM_TEMPERATURE), "humidity": opts.get(CONF_ROOM_HUMIDITY)}
+        temperature, humidity = opts.get(CONF_ROOM_TEMPERATURE), opts.get(CONF_ROOM_HUMIDITY)
+        if (temperature or humidity) and not (
+            node.owns(self.hass, temperature) or node.owns(self.hass, humidity)
+        ):
+            return {"temperature": temperature, "humidity": humidity}
         room = self.room_properties.room(node)
-        if room is not None and room.climate_entity:
+        if room is not None and room.climate_entity and not node.owns(self.hass, room.climate_entity):
             return {"climate": room.climate_entity}
         return {}
 

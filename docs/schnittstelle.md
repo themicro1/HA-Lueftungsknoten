@@ -35,12 +35,14 @@ Config-Entry der ESPHome-Integration.
 | Aktion | Felder | Ziel |
 |---|---|---|
 | `aussenluft` | `temperatur: float` (°C), `feuchte: float` (% rF) | Koordinator je Bus |
-| `raumwerte` | `temperatur: float`, `feuchte: float` | Knoten ohne eigenen SHT45/SCD41 |
+| `raumwerte` | `temperatur: float`, `feuchte: float` | alle Knoten mit bekannter Quelle; ein eigener SHT45/SCD41 hat im Knoten Vorrang, solange er misst (Ersatz bei Ausfall ab 2.10.2) |
 | `anwesenheit` | `anwesend: bool` | Knoten mit Raumlogik |
 
 - Senden alle 5 min und bei Änderung. Jeder Wert gilt im Knoten 30 min.
 - Unbekannt: Wert außerhalb des gültigen Bereichs senden (z. B. `-999`).
-- Ob ein Knoten eigene Raumwerte hat, zeigt die Diagnose „Eingänge“ („Raum eigener Sensor“) bzw. „Sensoren“.
+- Ob ein Knoten eigene Raumwerte hat, zeigt die Diagnose „Eingänge“ („Raum eigener Sensor“, bei Ausfall ab
+  2.10.2 „Raum HA (eigener Sensor ausgefallen)“) bzw. „Sensoren“.
+- Entitäten am Gerät des Knotens sind keine Quelle für seine Raumwerte.
 - „Eingänge“ zeigt nach dem Senden die Herkunft (HA / Bus / eigener Sensor) – zur Kontrolle.
 
 ## Wichtige Entitäten für die Anzeige

@@ -53,10 +53,14 @@
           "presence": "Lichter, Bewegungs-/Präsenzmelder, Personen, Zonen … Leer = nicht senden (der Knoten nimmt dann „jemand da“ an)."
         }
       },
-      "node_presence": {
+      "node_own_sensor": {
         "title": "{node}",
-        "description": "Firmware {firmware}. Der Knoten misst Raumtemperatur und -feuchte selbst. Anwesenheit: eine gewählte Entität an = jemand da.",
-        "data": { "presence": "Anwesenheit" },
+        "description": "Firmware {firmware}. Der Knoten misst Raumtemperatur und -feuchte selbst und nimmt diese Werte. Die hier gewählten werden als Ersatz gesendet, falls sein Sensor ausfällt (ab Firmware 2.10.2); beide vom selben Gerät wählen (z. B. Raumthermostat). Ohne Auswahl: Thermostat des Raums aus Raumeigenschaften (falls eingerichtet). Anwesenheit: eine gewählte Entität an = jemand da.",
+        "data": {
+          "room_temperature": "Raumtemperatur",
+          "room_humidity": "Raumluftfeuchte",
+          "presence": "Anwesenheit"
+        },
         "data_description": {
           "presence": "Lichter, Bewegungs-/Präsenzmelder, Personen, Zonen … Leer = nicht senden (der Knoten nimmt dann „jemand da“ an)."
         }
@@ -64,7 +68,8 @@
     },
     "error": {
       "pair_incomplete": "Raumtemperatur und Raumluftfeuchte nur zusammen wählen.",
-      "different_devices": "Raumtemperatur und Raumluftfeuchte müssen vom selben Gerät kommen."
+      "different_devices": "Raumtemperatur und Raumluftfeuchte müssen vom selben Gerät kommen.",
+      "own_device": "Raumtemperatur und Raumluftfeuchte dürfen nicht vom Knoten selbst kommen."
     },
     "abort": {
       "no_nodes": "Keine Lüfterknoten gefunden (ESPHome-Geräte der Komponente luefterknoten)."

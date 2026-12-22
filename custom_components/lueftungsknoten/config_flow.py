@@ -231,44 +231,43 @@ class LueftungsOptionsFlow(OptionsFlow):
         if user_input is not None:
             temperature = user_input.get(CONF_ROOM_TEMPERATURE)
             humidity = user_input.get(CONF_ROOM_HUMIDITY)
-            if not own_sensor and (error := _validate_pair(self.hass, temperature, humidity)):
+            if node.owns(self.hass, temperature) or node.owns(self.hass, humidity):
+                errors["base"] = "own_device"
+            elif error := _validate_pair(self.hass, temperature, humidity):
                 errors["base"] = error
             else:
                 settings: dict[str, Any] = {CONF_PRESENCE: list(user_input.get(CONF_PRESENCE, []))}
-                if not own_sensor and temperature:
+                if temperature:
                     settings[CONF_ROOM_TEMPERATURE] = temperature
                     settings[CONF_ROOM_HUMIDITY] = humidity
                 self.options[CONF_NODES][self._mac] = settings
                 return self.async_show_menu(step_id="init", menu_options=["outdoor", "node", "save"])
+            current = user_input
 
         if current is None:
             # Noch nicht eingestellt: Vorschlag aus dem Bereich des Knotens
-            temp, hum = (None, None) if own_sensor else suggest_room_sources(self.hass, node)
+            temp, hum = suggest_room_sources(self.hass, node)
             current = {
                 CONF_ROOM_TEMPERATURE: temp,
                 CONF_ROOM_HUMIDITY: hum,
                 CONF_PRESENCE: suggest_presence(self.hass, node),
             }
-        schema: dict[Any, Any] = {}
-        if not own_sensor:
-            schema[
-                vol.Optional(
-                    CONF_ROOM_TEMPERATURE,
-                    description={"suggested_value": current.get(CONF_ROOM_TEMPERATURE)},
-                )
-            ] = _sensor_selector(SensorDeviceClass.TEMPERATURE)
-            schema[
-                vol.Optional(
-                    CONF_ROOM_HUMIDITY,
-                    description={"suggested_value": current.get(CONF_ROOM_HUMIDITY)},
-                )
-            ] = _sensor_selector(SensorDeviceClass.HUMIDITY)
-        schema[
-            vol.Optional(CONF_PRESENCE, description={"suggested_value": current.get(CONF_PRESENCE, [])})
-        ] = selector.EntitySelector(selector.EntitySelectorConfig(domain=PRESENCE_DOMAINS, multiple=True))
+        schema = {
+            vol.Optional(
+                CONF_ROOM_TEMPERATURE,
+                description={"suggested_value": current.get(CONF_ROOM_TEMPERATURE)},
+            ): _sensor_selector(SensorDeviceClass.TEMPERATURE),
+            vol.Optional(
+                CONF_ROOM_HUMIDITY,
+                description={"suggested_value": current.get(CONF_ROOM_HUMIDITY)},
+            ): _sensor_selector(SensorDeviceClass.HUMIDITY),
+            vol.Optional(
+                CONF_PRESENCE, description={"suggested_value": current.get(CONF_PRESENCE, [])}
+            ): selector.EntitySelector(selector.EntitySelectorConfig(domain=PRESENCE_DOMAINS, multiple=True)),
+        }
         return self.async_show_form(
-            # Knoten mit eigenem Raumsensor: nur Anwesenheit (eigener Text)
-            step_id="node_presence" if own_sensor else "node_settings",
+            # Knoten mit eigenem Raumsensor: gleiche Felder, eigener Text
+            step_id="node_own_sensor" if own_sensor else "node_settings",
             data_schema=vol.Schema(schema),
             errors=errors,
             description_placeholders={
@@ -277,7 +276,7 @@ class LueftungsOptionsFlow(OptionsFlow):
             },
         )
 
-    async_step_node_presence = async_step_node_settings
+    async_step_node_own_sensor = async_step_node_settings
 
     async def async_step_save(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Speichern."""

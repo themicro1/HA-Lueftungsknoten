@@ -97,11 +97,27 @@ async def test_options_node_with_suggestion(hass: HomeAssistant) -> None:
 
 
 async def test_options_node_with_own_sensor(hass: HomeAssistant) -> None:
-    """Knoten mit eigenem Sensor: nur Anwesenheit."""
-    add_node(hass, "x-1-lueftung-000001", MAC_A, room_sensor=True)
+    """Knoten mit eigenem Sensor: Ersatzquelle wählbar, nur nicht der Knoten selbst."""
+    area = ar.async_get(hass).async_create("Raum X")
+    temp, hum, _light = _thermostat(hass, area.id)
+    node = add_node(hass, "x-1-lueftung-000001", MAC_A, room_sensor=True, area_id=area.id)
     entry = await setup_integration(hass)
     result = await hass.config_entries.options.async_init(entry.entry_id)
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "node"})
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"node": MAC_A})
-    assert result["step_id"] == "node_presence"
-    assert [str(k) for k in result["data_schema"].schema] == [CONF_PRESENCE]
+    assert result["step_id"] == "node_own_sensor"
+    suggested = {str(key): key.description.get("suggested_value") for key in result["data_schema"].schema}
+    assert suggested[CONF_ROOM_TEMPERATURE] == temp
+    assert suggested[CONF_ROOM_HUMIDITY] == hum
+
+    own = {CONF_ROOM_TEMPERATURE: node.eid("Raumtemperatur"), CONF_ROOM_HUMIDITY: node.eid("Luftfeuchte")}
+    result = await hass.config_entries.options.async_configure(result["flow_id"], own)
+    assert result["errors"] == {"base": "own_device"}
+
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_ROOM_TEMPERATURE: temp, CONF_ROOM_HUMIDITY: hum}
+    )
+    assert result["type"] is FlowResultType.MENU
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "save"})
+    await hass.async_block_till_done()
+    assert entry.options[CONF_NODES][MAC_A][CONF_ROOM_TEMPERATURE] == temp

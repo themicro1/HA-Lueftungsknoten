@@ -53,10 +53,14 @@
           "presence": "Lights, motion/presence sensors, persons, zones … Empty = do not send (the node then assumes someone is present)."
         }
       },
-      "node_presence": {
+      "node_own_sensor": {
         "title": "{node}",
-        "description": "Firmware {firmware}. This node measures room temperature and humidity itself. Presence: any selected entity on = someone present.",
-        "data": { "presence": "Presence" },
+        "description": "Firmware {firmware}. This node measures room temperature and humidity itself and uses those values. The values picked here are sent as a replacement in case its sensor fails (firmware 2.10.2 or later); pick both from the same device (e.g. a room thermostat). Nothing picked: the room thermostat from Room Properties (if set up). Presence: any selected entity on = someone present.",
+        "data": {
+          "room_temperature": "Room temperature",
+          "room_humidity": "Room humidity",
+          "presence": "Presence"
+        },
         "data_description": {
           "presence": "Lights, motion/presence sensors, persons, zones … Empty = do not send (the node then assumes someone is present)."
         }
@@ -64,7 +68,8 @@
     },
     "error": {
       "pair_incomplete": "Select room temperature and room humidity together.",
-      "different_devices": "Room temperature and room humidity must come from the same device."
+      "different_devices": "Room temperature and room humidity must come from the same device.",
+      "own_device": "Room temperature and humidity must not come from the node itself."
     },
     "abort": {
       "no_nodes": "No ventilation nodes found (ESPHome devices with the luefterknoten component)."

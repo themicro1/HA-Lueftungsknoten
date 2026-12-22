@@ -10,7 +10,7 @@ from types import ModuleType, SimpleNamespace
 from typing import Any
 
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import area_registry as ar, issue_registry as ir
+from homeassistant.helpers import area_registry as ar, entity_registry as er, issue_registry as ir
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.util import dt as dt_util
 import pytest
@@ -122,6 +122,22 @@ async def test_room_values_from_thermostat(hass: HomeAssistant, fake_api: FakeAp
     hub = hass.config_entries.async_entries("lueftungsknoten")[0].runtime_data
     await hub.async_send(force=False)
     assert calls_of(node, "raumwerte") == [{"temperatur": 22.0, "feuchte": 46.0}]
+
+
+async def test_climate_of_the_node_itself_is_no_source(hass: HomeAssistant, fake_api: FakeApi) -> None:
+    """Mit eigenem Sensor vom Thermostat; hängt die climate-Entität am Knoten selbst, wird nichts gesendet."""
+    area = ar.async_get(hass).async_create("Raum A").id
+    node = add_node(hass, "x-1-lueftung-aa0001", "AA:00:00:00:00:01", area_id=area, room_sensor=True)
+    climate = er.async_get(hass).async_get_or_create("climate", "test", "c").entity_id
+    hass.states.async_set(climate, "auto", {"current_temperature": 20.6, "current_humidity": 46})
+    fake_api.add("climate", area, climate_entity=climate)
+    entry = await setup_integration(hass)
+    assert calls_of(node, "raumwerte") == [{"temperatur": 20.6, "feuchte": 46.0}]
+
+    er.async_get(hass).async_update_entity(climate, device_id=node.device_id)
+    node.calls.clear()
+    await entry.runtime_data.async_send(force=True)
+    assert calls_of(node, "raumwerte") == []
 
 
 async def test_own_choice_beats_room_properties(hass: HomeAssistant, fake_api: FakeApi) -> None:
