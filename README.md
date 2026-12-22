@@ -4,7 +4,7 @@ Home-Assistant-Integration (Custom Component, HACS) für die
 [Lüftungsknoten](https://github.com/themicro1/Lueftungsknoten) – ESPHome-Knoten (ESP32-C6, Thread, RS-485), die
 dezentrale inVENTer-Lüfter mit Wärmerückgewinnung steuern.
 
-> **Status: 0.1.0, erste Fassung.** Getestet mit nachgebildeten Knoten (pytest), noch nicht im echten Haus.
+> **Status: 0.2.0 (mit Anbindung an Raumeigenschaften).** Getestet mit nachgebildeten Knoten (pytest), noch nicht im echten Haus.
 > Bis zum Umstieg übernimmt eine Automation die Aufgabe: [`beispiele/uebergang-automation.yaml`](beispiele/uebergang-automation.yaml).
 
 ## Aufgabe
@@ -50,12 +50,45 @@ umbenannte Entity-IDs stören nicht. Knoten unter Firmware 2.10.0 werden angezei
 | Aktion | an | wann |
 |---|---|---|
 | `aussenluft` | Knoten mit Busrolle Koordinator / Allein (Notbetrieb) | alle 5 min; bei Änderung ≥ 0,2 K bzw. ≥ 1 % rF (höchstens alle 30 s); sofort bei Rollenwechsel oder wenn ein Knoten wieder verbunden ist |
-| `raumwerte` | Knoten ohne eigenen Raumsensor mit gewählter Quelle | wie oben |
+| `raumwerte` | Knoten ohne eigenen Raumsensor mit gewählter Quelle oder Thermostat aus Raumeigenschaften | wie oben |
 | `anwesenheit` | Knoten mit gewählten Quellen | sofort bei Änderung, alle 5 min |
 
 - Unbekannter Wert (Quelle nicht verfügbar) → `-999`; der Knoten rechnet dann ohne ihn.
 - Anwesenheit: alle Quellen unbekannt → nichts senden; nach 30 min nimmt der Knoten „jemand da“ an.
 - Nach einem OTA auf 2.10.0 meldet ESPHome die neuen Aktionen an; der Knoten bekommt sofort alle Werte.
+
+## Raumeigenschaften
+
+Ist die Integration [Raumeigenschaften](https://github.com/themicro1/HA-Room-Properties) (`ha_room_properties`,
+ab 0.2.0) eingerichtet, arbeiten beide zusammen. Ohne sie läuft alles wie bisher.
+
+**Lesen** (je Bereich eines Knotens):
+
+- **Raumwerte:** Ist für einen Knoten ohne eigenen Raumsensor im Options-Flow nichts gewählt, kommen Temperatur und
+  Feuchte vom Thermostat bzw. der Heizungsgruppe des Raums (Element Heizen/Kühlen, Attribute
+  `current_temperature`/`current_humidity` desselben Geräts). Eine eigene Auswahl geht immer vor.
+- **Fenster:** offen/gekippt aus den Kontakten der Fenster des Raums; die Karte zeigt „Fenster offen/gekippt“,
+  die Übersicht (`lueftungsknoten/overview`) je Knoten unter `room` Thermostat, Fenster mit Kontakten und Behang.
+
+**Veröffentlichen:** Jeder Knoten wird Raumeigenschaften als Element **Lüftung** angeboten (Quelle
+„Lüftungsknoten“). Raumeigenschaften zeigt es als Vorschlag; nach dem Übernehmen steht dort, welche Geräte es im
+Raum gibt und in welcher Entität ihre wichtigen Eigenschaften stehen:
+
+| Feld | Entität des Knotens |
+|---|---|
+| `system` / `air_role` / `heat_recovery` | dezentral im Paar / Zu- und Abluft / ja |
+| `fan_entity` | Lüfter |
+| `mode_entity` | Betriebsart |
+| `state_entity` | Zustand |
+| `strength_entity` | Lüfterstärke aktuell |
+| `temperature_entity`, `humidity_entity` | Raumtemperatur, Luftfeuchte (nur mit eigenem Raumsensor) |
+| `co2_entity` | CO₂ (wenn vorhanden) |
+| `heat_recovery_entity` | WRG Lüfter 1 Tagesmittel (sonst letzte Phase) |
+| `problem_entity` | Lüfterfehler |
+| `room_logic_entity` | Raumlogik |
+
+Der Lüfter wird dabei nicht zusätzlich als „vermutete Lüftung“ vorgeschlagen. Werte, die du in Raumeigenschaften
+selbst einträgst, bleiben; ändern sich Entitäten der Knoten, werden leere Felder nachgetragen.
 
 ## Entitäten
 
@@ -88,7 +121,8 @@ type: custom:lueftungsknoten-card
 ```
 
 Je Stockwerk: Koordinator, Teilnehmer, Luftbilanz, Stärke; je Knoten: Zustand, Lüfterstärke, Raumlogik,
-Wärmerückgewinnung, Frost/Abtauen, Warnungen. Klick öffnet den Lüfter des Knotens.
+Wärmerückgewinnung, Frost/Abtauen, Warnungen, offene Fenster (aus Raumeigenschaften). Klick öffnet den Lüfter des
+Knotens.
 
 ## Diagnose
 

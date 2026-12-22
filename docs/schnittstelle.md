@@ -60,3 +60,15 @@ Wechselbedarf, WRG Lüfter x letzte Phase/Tagesmittel, Lüfterfehler, Thread Sig
 - Knotenname für die Aktionen: `device_name` im Config-Entry der ESPHome-Integration, ersatzweise „Hostname“.
 - Ab 2.10.0: Entität „Raumlogik“ vorhanden, Version aus „Konfiguration“ (sonst `sw_version` des Geräts) und die
   Aktion ist in HA registriert.
+
+## Raumeigenschaften
+
+Optional, ab Raumeigenschaften 0.2.0 (`ha_room_properties`):
+
+- Gelesen über `custom_components.ha_room_properties.api`: `get_climate(area_id=…, include_shared=False)`
+  (Raumwerte aus `current_temperature`/`current_humidity` der `climate_entity`, wenn im Options-Flow nichts gewählt
+  ist) und `get_windows(area_id=…)` (Kontakte, Behang); neu gelesen bei `SIGNAL_UPDATED`.
+- Angeboten über `api.register_source(hass, "lueftungsknoten", …)`: je Knoten ein Element `ventilation`, Schlüssel
+  `lueftungsknoten:<mac>`, mit `fan_entity`, `mode_entity`, `state_entity`, `strength_entity`, `temperature_entity`,
+  `humidity_entity`, `co2_entity`, `heat_recovery_entity`, `problem_entity`, `room_logic_entity`; alle Entitäten
+  des Knotens als `members`. Nach jeder Neuerkennung der Knoten `api.source_changed()`.

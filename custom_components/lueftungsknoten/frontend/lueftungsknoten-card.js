@@ -19,6 +19,8 @@ const TEXT = {
     strength: "Stärke",
     room_logic: "Raumlogik",
     hrv: "WRG",
+    window_open: "Fenster offen",
+    window_tilted: "Fenster gekippt",
     defrost: "Abtauen",
     frost: "Frost",
     offline: "nicht verbunden",
@@ -47,6 +49,8 @@ const TEXT = {
     strength: "Strength",
     room_logic: "Room logic",
     hrv: "HRV",
+    window_open: "Window open",
+    window_tilted: "Window tilted",
     defrost: "Defrosting",
     frost: "Frost",
     offline: "not connected",
@@ -192,8 +196,18 @@ class LueftungsknotenCard extends HTMLElement {
     const hrv = hrvValues.length ? Math.round(hrvValues.reduce((a, b) => a + b, 0) / hrvValues.length) : undefined;
     const dirs = [this._value(e.direction_1), this._value(e.direction_2)].filter(Boolean);
     const phase = this._fmt(e.phase_duration, 0);
-    const temp = this._fmt(e.room_temperature, 1);
-    const hum = this._fmt(e.room_humidity, 0);
+    const room = node.room || null;
+    let temp = this._fmt(e.room_temperature, 1);
+    let hum = this._fmt(e.room_humidity, 0);
+    if (!temp && !hum && room && room.climate_entity) {
+      // Raumwerte vom Thermostat des Raums (aus Raumeigenschaften)
+      const attrs = this._hass?.states?.[room.climate_entity]?.attributes || {};
+      const lang = this._hass.locale?.language;
+      if (typeof attrs.current_temperature === "number")
+        temp = `${attrs.current_temperature.toLocaleString(lang, { maximumFractionDigits: 1 })} °C`;
+      if (typeof attrs.current_humidity === "number")
+        hum = `${attrs.current_humidity.toLocaleString(lang, { maximumFractionDigits: 0 })} %`;
+    }
     const pct = this._num(e.strength) ?? 0;
     const role = node.role;
     const isCoord = role === "Koordinator" || role === "Allein (Notbetrieb)";
@@ -203,6 +217,15 @@ class LueftungsknotenCard extends HTMLElement {
       if (w === "offline") continue; // steht schon als Zustand da
       chips.push(
         `<span class="chip ${INFO_WARNINGS.has(w) ? "info" : "warn"}">${esc(t.warnings[w] || w)}</span>`,
+      );
+    }
+    const openWindows = (room?.windows || []).filter((w) => w.open);
+    if (openWindows.length) {
+      const tilted = openWindows.every((w) => w.tilted);
+      const label = tilted ? t.window_tilted : t.window_open;
+      const names = openWindows.map((w) => w.name).filter(Boolean).join(", ");
+      chips.push(
+        `<span class="chip info" title="${esc(names)}"><ha-icon icon="${tilted ? "mdi:window-open-variant" : "mdi:window-open"}"></ha-icon>${esc(label)}${openWindows.length > 1 ? ` (${openWindows.length})` : ""}</span>`,
       );
     }
     if (defrost) chips.push(`<span class="chip cold"><ha-icon icon="mdi:snowflake-melt"></ha-icon>${esc(t.defrost)}</span>`);

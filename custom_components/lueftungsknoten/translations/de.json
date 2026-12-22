@@ -43,7 +43,7 @@
       },
       "node_settings": {
         "title": "{node}",
-        "description": "Firmware {firmware}. Der Knoten hat keinen eigenen Raumsensor: Temperatur und Feuchte vom selben Gerät wählen (z. B. Raumthermostat). Anwesenheit: eine gewählte Entität an = jemand da.",
+        "description": "Firmware {firmware}. Der Knoten hat keinen eigenen Raumsensor: Temperatur und Feuchte vom selben Gerät wählen (z. B. Raumthermostat). Ohne Auswahl: Thermostat des Raums aus Raumeigenschaften (falls eingerichtet). Anwesenheit: eine gewählte Entität an = jemand da.",
         "data": {
           "room_temperature": "Raumtemperatur",
           "room_humidity": "Raumluftfeuchte",

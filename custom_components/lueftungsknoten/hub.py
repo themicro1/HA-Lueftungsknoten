@@ -58,6 +58,7 @@ from .const import (
     WARN_UNCONFIGURED,
 )
 from .node import ESPHOME_DOMAIN, Node, discover_nodes, has_value
+from .room_properties import RoomPropertiesLink
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -103,6 +104,16 @@ def _float_or_unknown(hass: HomeAssistant, entity_id: str | None) -> float:
     try:
         return round(float(state.state), 2)  # type: ignore[union-attr]
     except ValueError:
+        return UNKNOWN_VALUE
+
+
+def _attribute_or_unknown(hass: HomeAssistant, entity_id: str | None, attribute: str) -> float:
+    state = hass.states.get(entity_id) if entity_id else None
+    if state is None:
+        return UNKNOWN_VALUE
+    try:
+        return round(float(state.attributes[attribute]), 2)
+    except (KeyError, TypeError, ValueError):
         return UNKNOWN_VALUE
 
 
@@ -162,6 +173,7 @@ class LueftungsHub:
         self._presence_map: dict[str, set[str]] = {}
         self._role_map: dict[str, str] = {}
         self._lock = asyncio.Lock()
+        self.room_properties = RoomPropertiesLink(hass, lambda: self.nodes, self._on_rooms_changed)
         self._force_nodes: set[str] = set()
         self._presence_nodes: set[str] = set()
         self._change_debouncer = Debouncer(
@@ -204,6 +216,7 @@ class LueftungsHub:
     async def async_setup(self) -> None:
         """Knoten finden, Ereignisse abonnieren, Senden einplanen."""
         self.nodes = discover_nodes(self.hass)
+        self.room_properties.async_start()
         self._subscribe_states()
         self._unsubs.append(async_track_time_interval(self.hass, self._async_periodic, SEND_INTERVAL))
         self._unsubs.append(
@@ -222,6 +235,7 @@ class LueftungsHub:
 
     async def async_unload(self) -> None:
         """Alles abbestellen."""
+        self.room_properties.async_stop()
         for unsub in self._unsubs:
             unsub()
         self._unsubs.clear()
@@ -275,8 +289,16 @@ class LueftungsHub:
                 self._force_nodes.add(node.mac)
                 self._rediscover_debouncer.async_schedule_call()
 
+    @callback
+    def _on_rooms_changed(self) -> None:
+        """Raumeigenschaften geändert: andere Quellen beobachten, ggf. Raumwerte senden."""
+        self._subscribe_states()
+        self._change_debouncer.async_schedule_call()
+        self._notify()
+
     async def _async_rediscover(self) -> None:
         self.nodes = discover_nodes(self.hass)
+        self.room_properties.nodes_changed()
         self._subscribe_states()
         self._notify()
         if self._force_nodes:
@@ -297,8 +319,8 @@ class LueftungsHub:
                 watched.add(source)
         for mac, node in self.nodes.items():
             opts = node_options(self.entry, mac)
-            for key in (CONF_ROOM_TEMPERATURE, CONF_ROOM_HUMIDITY):
-                if source := opts.get(key):
+            for source in self.room_sources(node).values():
+                if source:
                     self._source_map.setdefault(source, set()).add(mac)
                     watched.add(source)
             for source in opts.get(CONF_PRESENCE, []):
@@ -309,6 +331,8 @@ class LueftungsHub:
                     watched.add(entity_id)
             if role_entity := node.entity_id("role"):
                 self._role_map[role_entity] = mac
+        # Fensterkontakte nur für die Anzeige
+        watched |= self.room_properties.watched_entities()
         self._state_unsub = (
             async_track_state_change_event(self.hass, sorted(watched), self._on_state_change)
             if watched
@@ -380,13 +404,9 @@ class LueftungsHub:
                     sent_any |= await self._send(node, ACTION_OUTDOOR, outdoor, node_force)
                 if (
                     ACTION_ROOM in actions
-                    and (opts.get(CONF_ROOM_TEMPERATURE) or opts.get(CONF_ROOM_HUMIDITY))
                     and not node.has_own_room_sensor(self.hass)
+                    and (room := self.room_values(node)) is not None
                 ):
-                    room = {
-                        "temperatur": _float_or_unknown(self.hass, opts.get(CONF_ROOM_TEMPERATURE)),
-                        "feuchte": _float_or_unknown(self.hass, opts.get(CONF_ROOM_HUMIDITY)),
-                    }
                     sent_any |= await self._send(node, ACTION_ROOM, room, node_force)
                 if ACTION_PRESENCE in actions and opts.get(CONF_PRESENCE):
                     present = presence_from_states(self.hass, opts[CONF_PRESENCE])
@@ -424,6 +444,64 @@ class LueftungsHub:
         _LOGGER.debug("%s: %s %s", node.name, action, data)
         self.sent.setdefault(node.mac, {})[action] = SentValue(data, dt_util.utcnow(), True)
         return True
+
+    # ------------------------------------------------------------------ Raumwerte
+
+    def room_sources(self, node: Node) -> dict[str, str | None]:
+        """Woher die Raumwerte kommen: eigene Auswahl, sonst Thermostat aus Raumeigenschaften.
+
+        Rückgabe: {"temperature": entity_id, "humidity": entity_id, "climate": entity_id}; nur eines von
+        Auswahl (temperature/humidity) oder climate ist gesetzt.
+        """
+        opts = node_options(self.entry, node.mac)
+        if opts.get(CONF_ROOM_TEMPERATURE) or opts.get(CONF_ROOM_HUMIDITY):
+            return {"temperature": opts.get(CONF_ROOM_TEMPERATURE), "humidity": opts.get(CONF_ROOM_HUMIDITY)}
+        room = self.room_properties.room(node)
+        if room is not None and room.climate_entity:
+            return {"climate": room.climate_entity}
+        return {}
+
+    def room_values(self, node: Node) -> dict[str, float] | None:
+        """Raumwerte für die Aktion raumwerte, None ohne Quelle."""
+        sources = self.room_sources(node)
+        if climate := sources.get("climate"):
+            return {
+                "temperatur": _attribute_or_unknown(self.hass, climate, "current_temperature"),
+                "feuchte": _attribute_or_unknown(self.hass, climate, "current_humidity"),
+            }
+        if sources.get("temperature") or sources.get("humidity"):
+            return {
+                "temperatur": _float_or_unknown(self.hass, sources.get("temperature")),
+                "feuchte": _float_or_unknown(self.hass, sources.get("humidity")),
+            }
+        return None
+
+    def room_overview(self, node: Node) -> dict[str, Any] | None:
+        """Raum des Knotens aus Raumeigenschaften: Thermostat, Fenster (offen/gekippt), Behang."""
+        room = self.room_properties.room(node)
+        if room is None:
+            return None
+        windows = []
+        for window in room.windows:
+            states = [self.hass.states.get(e) for e in window["contacts"]]
+            known = [s.state for s in states if has_value(s)]  # type: ignore[union-attr]
+            opened = [v for v in known if v not in ("off", "closed")]
+            windows.append(
+                {
+                    "name": window["name"],
+                    "kind": window["kind"],
+                    "open": bool(opened) if known else None,
+                    "tilted": any(v == "tilted" for v in opened),
+                    "contacts": window["contacts"],
+                    "covers": window["covers"],
+                }
+            )
+        return {
+            "climate_entity": room.climate_entity,
+            "room_values_from": "room_properties" if "climate" in self.room_sources(node) else None,
+            "windows": windows,
+            "windows_open": sum(1 for w in windows if w["open"]),
+        }
 
     # ------------------------------------------------------------------ Anzeige
 
@@ -514,6 +592,7 @@ class LueftungsHub:
             "available": node.available(hass),
             "role": node.role(hass),
             "own_room_sensor": node.has_own_room_sensor(hass),
+            "room": self.room_overview(node),
             "entities": dict(sorted(node.entities.items())),
             "warnings": self.node_warnings(node),
         }
@@ -541,4 +620,5 @@ class LueftungsHub:
             "floors": floors,
             "unassigned": unassigned,
             "last_send": self.last_send.isoformat() if self.last_send else None,
+            "room_properties": self.room_properties.loaded,
         }

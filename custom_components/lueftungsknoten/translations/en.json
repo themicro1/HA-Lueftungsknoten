@@ -43,7 +43,7 @@
       },
       "node_settings": {
         "title": "{node}",
-        "description": "Firmware {firmware}. This node has no room sensor of its own: pick temperature and humidity from the same device (e.g. a room thermostat). Presence: any selected entity on = someone present.",
+        "description": "Firmware {firmware}. This node has no room sensor of its own: pick temperature and humidity from the same device (e.g. a room thermostat). Nothing picked: the room thermostat from Room Properties (if set up). Presence: any selected entity on = someone present.",
         "data": {
           "room_temperature": "Room temperature",
           "room_humidity": "Room humidity",
