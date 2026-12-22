@@ -88,5 +88,15 @@
       "address_conflict": { "name": "Address conflict" },
       "bus_problem": { "name": "Bus problem" }
     }
+  },
+  "issues": {
+    "room_properties_current_differs": {
+      "title": "Room Properties: different API version",
+      "description": "Room Properties has API version {current}, Lüftungsknoten is built for {expected_current}. Everything keeps working; an update of Lüftungsknoten brings them together again."
+    },
+    "room_properties_incompatible": {
+      "title": "Room Properties: API not compatible",
+      "description": "Room Properties has the compatible API version {compatible}, Lüftungsknoten needs {expected_compatible}. Lüftungsknoten no longer asks Room Properties and keeps working with the room data saved last (thermostat, windows); the nodes are no longer offered there. Please update Lüftungsknoten."
+    }
   }
 }

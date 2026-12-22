@@ -10,7 +10,7 @@ from types import ModuleType, SimpleNamespace
 from typing import Any
 
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import area_registry as ar
+from homeassistant.helpers import area_registry as ar, issue_registry as ir
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.util import dt as dt_util
 import pytest
@@ -219,3 +219,85 @@ async def test_old_room_properties_is_ignored(hass: HomeAssistant, fake_api: Fak
     await setup_integration(hass)
     assert calls_of(node, "raumwerte") == []
     assert fake_api.sources == {}
+
+
+STORE_KEY = "lueftungsknoten.room_properties"
+
+
+def _stored_room(area: str) -> dict[str, Any]:
+    return {
+        "version": 1,
+        "minor_version": 1,
+        "key": STORE_KEY,
+        "data": {"rooms": {area: {"climate_entity": "climate.group_a", "windows": []}}},
+    }
+
+
+async def test_current_differs_warns_and_keeps_working(
+    hass: HomeAssistant, fake_api: FakeApi, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Abweichendes „current“: Warnung (Log, Reparatur), sonst läuft alles normal."""
+    fake_api.API_VERSION_CURRENT = 3
+    fake_api.API_VERSION_COMPATIBLE = 2
+    area = ar.async_get(hass).async_create("Raum A").id
+    hass.states.async_set("climate.group_a", "auto", {"current_temperature": 20.6, "current_humidity": 46})
+    fake_api.add("climate", area, climate_entity="climate.group_a")
+    node = add_node(hass, "x-1-lueftung-aa0001", "AA:00:00:00:00:01", area_id=area)
+    await setup_integration(hass)
+    assert calls_of(node, "raumwerte") == [{"temperatur": 20.6, "feuchte": 46.0}]
+    assert "lueftungsknoten" in fake_api.sources
+    assert "andere API-Version (current 3, erwartet 2)" in caplog.text
+    issue = ir.async_get(hass).async_get_issue("lueftungsknoten", "room_properties_api")
+    assert issue is not None and issue.translation_key == "room_properties_current_differs"
+    assert build_overview(hass)["room_properties_api"] == "current_differs"
+
+
+async def test_incompatible_uses_stored_values(
+    hass: HomeAssistant, fake_api: FakeApi, hass_storage: dict[str, Any], caplog: pytest.LogCaptureFixture
+) -> None:
+    """Anderes „compatible“: API nicht aufrufen, mit gespeicherten Raumdaten weiter, warnen."""
+    fake_api.API_VERSION_CURRENT = 4
+    fake_api.API_VERSION_COMPATIBLE = 3
+    area = ar.async_get(hass).async_create("Raum A").id
+    hass_storage[STORE_KEY] = _stored_room(area)
+    hass.states.async_set("climate.group_a", "auto", {"current_temperature": 21.0, "current_humidity": 44})
+    # Was die (inkompatible) API jetzt sagen würde, darf nicht benutzt werden
+    fake_api.add("climate", area, climate_entity="climate.other")
+    node = add_node(hass, "x-1-lueftung-aa0001", "AA:00:00:00:00:01", area_id=area)
+    await setup_integration(hass)
+    assert calls_of(node, "raumwerte") == [{"temperatur": 21.0, "feuchte": 44.0}]
+    assert fake_api.sources == {}
+    assert "nicht kompatibel (compatible 3, erwartet 2)" in caplog.text
+    issue = ir.async_get(hass).async_get_issue("lueftungsknoten", "room_properties_api")
+    assert issue is not None and issue.translation_key == "room_properties_incompatible"
+    assert build_overview(hass)["room_properties_api"] == "incompatible"
+
+    # Einmal täglich wird erneut gewarnt
+    caplog.clear()
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(days=1, seconds=1))
+    await hass.async_block_till_done()
+    assert "nicht kompatibel" in caplog.text
+
+
+async def test_values_are_saved_and_used_on_error(
+    hass: HomeAssistant, fake_api: FakeApi, hass_storage: dict[str, Any]
+) -> None:
+    """Gelesene Raumdaten werden gespeichert und gelten weiter, wenn die Abfrage scheitert."""
+    area = ar.async_get(hass).async_create("Raum A").id
+    hass.states.async_set("climate.group_a", "auto", {"current_temperature": 20.6, "current_humidity": 46})
+    fake_api.add("climate", area, climate_entity="climate.group_a")
+    add_node(hass, "x-1-lueftung-aa0001", "AA:00:00:00:00:01", area_id=area)
+    entry = await setup_integration(hass)
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=11))
+    await hass.async_block_till_done()
+    assert hass_storage[STORE_KEY]["data"]["rooms"][area]["climate_entity"] == "climate.group_a"
+    assert ir.async_get(hass).async_get_issue("lueftungsknoten", "room_properties_api") is None
+
+    def broken(*args: Any, **kwargs: Any) -> list[Any]:
+        raise RuntimeError("kaputt")
+
+    fake_api.query = broken  # type: ignore[method-assign]
+    hub = entry.runtime_data
+    hub.room_properties.refresh()
+    node = next(iter(hub.nodes.values()))
+    assert hub.room_properties.room(node).climate_entity == "climate.group_a"

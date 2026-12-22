@@ -87,6 +87,18 @@ Raum gibt und in welcher Entität ihre wichtigen Eigenschaften stehen:
 | `problem_entity` | Lüfterfehler |
 | `room_logic_entity` | Raumlogik |
 
+**API-Version:** Raumeigenschaften nennt eine Version „current“ (steigt mit jeder neuen oder geänderten
+Funktion) und „compatible“ (steigt nur, wenn etwas wegfällt oder sich anders verhält). Lüftungsknoten ist für
+current 2 / compatible 2 gebaut.
+
+- **current weicht ab:** Warnung im Log und als Reparatur-Hinweis, sonst läuft alles normal.
+- **compatible passt nicht:** zusätzlich wird Raumeigenschaften nicht mehr abgefragt und die Knoten werden dort
+  nicht mehr angeboten; Raumwerte und Fenster kommen aus den zuletzt gespeicherten Raumdaten. Keine Fehler, kein
+  Ausfall.
+- Gewarnt wird beim Start und danach einmal täglich, solange die Abweichung besteht.
+- Die gelesenen Raumdaten werden gespeichert und gelten auch beim Start (bevor Raumeigenschaften geladen ist)
+  und wenn eine Abfrage scheitert.
+
 Der Lüfter wird dabei nicht zusätzlich als „vermutete Lüftung“ vorgeschlagen. Werte, die du in Raumeigenschaften
 selbst einträgst, bleiben; ändern sich Entitäten der Knoten, werden leere Felder nachgetragen.
 

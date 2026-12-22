@@ -70,6 +70,12 @@ Optional, ab Raumeigenschaften 0.2.0 (`ha_room_properties`):
   `current_temperature`/`current_humidity` dieser Entität, wenn im Options-Flow nichts gewählt ist) und
   `query(hass, "window", ["name", "kind", "contacts", "covers", "actuators"], area_id=…)`; neu gelesen bei
   `SIGNAL_UPDATED`. Ältere Raumeigenschaften (typisierte API) werden nicht benutzt.
+- API-Versionen: `API_VERSION_CURRENT`/`API_VERSION_COMPATIBLE` (oder `API_VERSIONS = {"current", "compatible"}`),
+  bis 0.2.0 nur `API_VERSION` (gilt für beide; compatible erst ab 2). Erwartet: current 2, compatible 2
+  (`room_properties.py`: `EXPECTED_CURRENT`, `EXPECTED_COMPATIBLE`). current anders → Warnung; compatible anders
+  → Warnung, keine Aufrufe mehr, gespeicherte Raumdaten (`.storage/lueftungsknoten.room_properties`). Warnung beim
+  Start und täglich (Log, Reparatur `room_properties_api`). Übersicht: `room_properties_api` = `ok`,
+  `current_differs`, `incompatible` oder `missing`.
 - Angeboten über `api.register_source(hass, "lueftungsknoten", …)`: je Knoten ein Element `ventilation`, Schlüssel
   `lueftungsknoten:<mac>`, mit `fan_entity`, `mode_entity`, `state_entity`, `strength_entity`, `temperature_entity`,
   `humidity_entity`, `co2_entity`, `heat_recovery_entity`, `problem_entity`, `room_logic_entity`; alle Entitäten

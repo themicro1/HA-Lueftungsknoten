@@ -88,5 +88,15 @@
       "address_conflict": { "name": "Adresskonflikt" },
       "bus_problem": { "name": "Busproblem" }
     }
+  },
+  "issues": {
+    "room_properties_current_differs": {
+      "title": "Raumeigenschaften: andere API-Version",
+      "description": "Raumeigenschaften hat die API-Version {current}, Lüftungsknoten ist für {expected_current} gebaut. Alles läuft weiter; ein Update von Lüftungsknoten bringt sie wieder zusammen."
+    },
+    "room_properties_incompatible": {
+      "title": "Raumeigenschaften: API nicht kompatibel",
+      "description": "Raumeigenschaften hat die kompatible API-Version {compatible}, Lüftungsknoten braucht {expected_compatible}. Lüftungsknoten fragt Raumeigenschaften nicht mehr ab und arbeitet mit den zuletzt gespeicherten Raumdaten (Thermostat, Fenster) weiter; die Knoten werden dort nicht mehr angeboten. Bitte Lüftungsknoten aktualisieren."
+    }
   }
 }

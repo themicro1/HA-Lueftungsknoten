@@ -216,7 +216,7 @@ class LueftungsHub:
     async def async_setup(self) -> None:
         """Knoten finden, Ereignisse abonnieren, Senden einplanen."""
         self.nodes = discover_nodes(self.hass)
-        self.room_properties.async_start()
+        await self.room_properties.async_start()
         self._subscribe_states()
         self._unsubs.append(async_track_time_interval(self.hass, self._async_periodic, SEND_INTERVAL))
         self._unsubs.append(
@@ -621,4 +621,5 @@ class LueftungsHub:
             "unassigned": unassigned,
             "last_send": self.last_send.isoformat() if self.last_send else None,
             "room_properties": self.room_properties.loaded,
+            "room_properties_api": self.room_properties.status,
         }
