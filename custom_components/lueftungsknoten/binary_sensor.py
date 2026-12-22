@@ -8,10 +8,9 @@ from homeassistant.components.binary_sensor import (
     BinarySensorDeviceClass,
     BinarySensorEntity,
 )
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import FLOORS
 from .entity import LueftungsEntity
 from .hub import LueftungsHub
 
@@ -26,11 +25,17 @@ async def async_setup_entry(
 ) -> None:
     """Binärsensoren anlegen."""
     hub = entry.runtime_data
-    entities: list[BinarySensorEntity] = [WarningSensor(hub)]
-    for floor in FLOORS:
-        entities.append(AddressConflictSensor(hub, floor))
-        entities.append(BusProblemSensor(hub, floor))
-    async_add_entities(entities)
+    async_add_entities([WarningSensor(hub)])
+
+    @callback
+    def add_floors(floors: dict[str, str]) -> None:
+        async_add_entities(
+            sensor(hub, floor, name)
+            for floor, name in floors.items()
+            for sensor in (AddressConflictSensor, BusProblemSensor)
+        )
+
+    entry.async_on_unload(hub.async_track_floors(add_floors))
 
 
 class WarningSensor(LueftungsEntity, BinarySensorEntity):
@@ -58,9 +63,9 @@ class AddressConflictSensor(LueftungsEntity, BinarySensorEntity):
 
     _attr_device_class = BinarySensorDeviceClass.PROBLEM
 
-    def __init__(self, hub: LueftungsHub, floor: str) -> None:
+    def __init__(self, hub: LueftungsHub, floor: str, floor_name: str) -> None:
         """Sensor am Gerät des Stockwerks."""
-        super().__init__(hub, "address_conflict", floor)
+        super().__init__(hub, "address_conflict", floor, floor_name)
         self._floor = floor
 
     @property
@@ -79,9 +84,9 @@ class BusProblemSensor(LueftungsEntity, BinarySensorEntity):
 
     _attr_device_class = BinarySensorDeviceClass.PROBLEM
 
-    def __init__(self, hub: LueftungsHub, floor: str) -> None:
+    def __init__(self, hub: LueftungsHub, floor: str, floor_name: str) -> None:
         """Sensor am Gerät des Stockwerks."""
-        super().__init__(hub, "bus_problem", floor)
+        super().__init__(hub, "bus_problem", floor, floor_name)
         self._floor = floor
 
     @property

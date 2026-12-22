@@ -6,7 +6,7 @@ from datetime import timedelta
 from typing import Final
 
 DOMAIN: Final = "lueftungsknoten"
-VERSION: Final = "0.2.0"
+VERSION: Final = "0.3.0"
 
 # Optionen
 CONF_OUTDOOR_TEMPERATURE: Final = "outdoor_temperature"
@@ -43,8 +43,8 @@ ROLE_SEARCH: Final = "Suche"
 ROLE_UNCONFIGURED: Final = "Nicht konfiguriert"
 COORDINATOR_ROLES: Final = frozenset({ROLE_COORDINATOR, ROLE_ALONE})
 
-# Stockwerke (Optionen der Firmware-Entität "Stockwerk")
-FLOORS: Final = {"unten": "Unten", "oben": "Oben"}
+# Gerät "Haus" in den unique_ids; Stockwerke stehen dort mit ihrem Schlüssel
+HOUSE_SCOPE: Final = "house"
 
 # Anwesenheit: diese Zustände bedeuten "jemand da"
 PRESENCE_ACTIVE_STATES: Final = frozenset({"on", "home", "open", "playing"})

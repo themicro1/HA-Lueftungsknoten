@@ -4,7 +4,7 @@ Home-Assistant-Integration (Custom Component, HACS) für die
 [Lüftungsknoten](https://github.com/themicro1/Lueftungsknoten) – ESPHome-Knoten (ESP32-C6, Thread, RS-485), die
 dezentrale inVENTer-Lüfter mit Wärmerückgewinnung steuern.
 
-> **Status: 0.2.0 (mit Anbindung an Raumeigenschaften).** Getestet mit nachgebildeten Knoten (pytest), noch nicht im echten Haus.
+> **Status: 0.3.0 (Stockwerke aus den Knoten, Anbindung an Raumeigenschaften).** Getestet mit nachgebildeten Knoten (pytest), noch nicht im echten Haus.
 > Bis zum Umstieg übernimmt eine Automation die Aufgabe: [`beispiele/uebergang-automation.yaml`](beispiele/uebergang-automation.yaml).
 
 ## Aufgabe
@@ -113,10 +113,16 @@ Eigene Entitäten nur dort, wo sie etwas zusammenfassen; die Werte der Knoten bl
 | Lüftung | Knoten verbunden | Anzahl; Attribute: gesamt, mit Raumlogik, Knotenliste |
 | Lüftung | Warnung | Problem im Haus; Attribut `warnungen` |
 | Lüftung | Letzte Sendung | Zeitpunkt (Diagnose) |
-| Lüftung Unten / Oben | Koordinator | Knotenname des Koordinators |
-| Lüftung Unten / Oben | Luftbilanz, Teilnehmer, Stärke | vom Koordinator des Busses |
-| Lüftung Unten / Oben | Adresskonflikt | ein Knoten des Stockwerks meldet einen |
-| Lüftung Unten / Oben | Busproblem | kein oder mehr als ein Koordinator |
+| Lüftung *Stockwerk* | Koordinator | Knotenname des Koordinators |
+| Lüftung *Stockwerk* | Luftbilanz, Teilnehmer, Stärke | vom Koordinator des Busses |
+| Lüftung *Stockwerk* | Adresskonflikt | ein Knoten des Stockwerks meldet einen |
+| Lüftung *Stockwerk* | Busproblem | kein oder mehr als ein Koordinator |
+
+**Stockwerke** kommen aus den Knoten (Entität „Stockwerk“), nicht aus der Integration: Für jedes Stockwerk, auf dem
+ein Knoten mit Adresse arbeitet, entsteht ein Gerät – eines, zwei oder beliebig viele, mit dem Namen, den der Knoten
+meldet. Neue kommen ohne Neustart dazu. Knoten ohne Adresse stehen unter „Ohne Stockwerk“, bis sie eingerichtet sind.
+Arbeitet auf einem Stockwerk kein Knoten mehr, bleibt sein Gerät stehen (nicht verfügbar) und lässt sich auf der
+Geräteseite löschen. Welche Stockwerke zur Auswahl stehen, legt die Firmware fest (2.10.0: Unten und Oben).
 
 Warnungen: nicht verbunden, Firmware < 2.10.0 (nur Hinweis), nicht eingerichtet (Adresse 0), Lüfterfehler,
 Adresskonflikt, Eingänge veraltet („zu alt“ in „Eingänge“), Thread schwach (Linkqualität ≤ 1 oder Signal
@@ -129,7 +135,7 @@ Die Karte wird automatisch geladen (keine Ressource von Hand nötig):
 ```yaml
 type: custom:lueftungsknoten-card
 # title: Lüftung        # optional, "" = ohne Titel
-# floors: [oben]        # optional, sonst alle Stockwerke mit Knoten
+# floors: [Oben]        # optional, Namen wie am Knoten; sonst alle Stockwerke mit Knoten
 # show_room: true       # Raumtemperatur/-feuchte
 # show_hrv: true        # Wärmerückgewinnung letzte Phase
 ```

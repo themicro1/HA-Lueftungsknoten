@@ -7,10 +7,10 @@ from pathlib import Path
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import config_validation as cv, device_registry as dr
 from homeassistant.helpers.typing import ConfigType
 
-from .const import CARD_URL, DOMAIN, VERSION
+from .const import CARD_URL, DOMAIN, HOUSE_SCOPE, VERSION
 from .hub import LueftungsHub
 from .websocket import async_register_websocket
 
@@ -55,6 +55,20 @@ async def async_setup_entry(hass: HomeAssistant, entry: LueftungsConfigEntry) ->
 
 async def _async_options_updated(hass: HomeAssistant, entry: LueftungsConfigEntry) -> None:
     await hass.config_entries.async_reload(entry.entry_id)
+
+
+async def async_remove_config_entry_device(
+    hass: HomeAssistant, entry: LueftungsConfigEntry, device: dr.DeviceEntry
+) -> bool:
+    """Gerät eines Stockwerks darf gelöscht werden, wenn dort kein Knoten mehr arbeitet."""
+    hub = entry.runtime_data
+    prefix = f"{entry.entry_id}_"
+    scopes = {value.removeprefix(prefix) for domain, value in device.identifiers if domain == DOMAIN}
+    if scopes & {HOUSE_SCOPE, *hub.floors()}:
+        return False
+    for scope in scopes:
+        hub.forget_floor(scope)
+    return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: LueftungsConfigEntry) -> bool:

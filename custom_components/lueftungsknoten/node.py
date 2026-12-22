@@ -17,9 +17,10 @@ from homeassistant.helpers import (
     device_registry as dr,
     entity_registry as er,
 )
+from homeassistant.util import slugify
 
 from .const import (
-    FLOORS,
+    HOUSE_SCOPE,
     MIN_FIRMWARE,
     NODE_MANUFACTURER,
     NODE_MODEL,
@@ -143,13 +144,28 @@ class Node:
         """Busrolle (Text der Firmware)."""
         return self.value(hass, "role")
 
+    def floor_label(self, hass: HomeAssistant) -> str | None:
+        """Stockwerk, wie es der Knoten meldet; None, wenn er (noch) an keinem Bus teilnimmt.
+
+        Ohne Adresse zählt das Stockwerk nicht: es steht dann noch auf der Vorgabe der Firmware.
+        """
+        if not self.available(hass) or self.unconfigured(hass):
+            return None
+        return self.value(hass, "floor")
+
     def floor_key(self, hass: HomeAssistant) -> str | None:
-        """Stockwerk als Schlüssel ("unten"/"oben") oder None."""
-        value = self.value(hass, "floor")
-        for key, label in FLOORS.items():
-            if value == label:
-                return key
-        return None
+        """Stockwerk als Schlüssel (z. B. "stockwerk_3" für "Stockwerk 3") oder None."""
+        label = self.floor_label(hass)
+        if label is None:
+            return None
+        key = slugify(label)
+        return f"floor_{key}" if key == HOUSE_SCOPE else key
+
+    def floor_order(self, hass: HomeAssistant) -> int:
+        """Platz des Stockwerks in der Auswahl der Firmware (Reihenfolge der Anzeige)."""
+        state = self.state(hass, "floor")
+        options = list(state.attributes.get("options") or []) if state else []
+        return options.index(state.state) if state and state.state in options else len(options)
 
     def version(self, hass: HomeAssistant) -> tuple[int, int, int] | None:
         """Firmwareversion (aus "Konfiguration", sonst aus dem Geräteregister)."""
