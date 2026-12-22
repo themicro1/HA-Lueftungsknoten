@@ -65,9 +65,11 @@ Wechselbedarf, WRG Lüfter x letzte Phase/Tagesmittel, Lüfterfehler, Thread Sig
 
 Optional, ab Raumeigenschaften 0.2.0 (`ha_room_properties`):
 
-- Gelesen über `custom_components.ha_room_properties.api`: `get_climate(area_id=…, include_shared=False)`
-  (Raumwerte aus `current_temperature`/`current_humidity` der `climate_entity`, wenn im Options-Flow nichts gewählt
-  ist) und `get_windows(area_id=…)` (Kontakte, Behang); neu gelesen bei `SIGNAL_UPDATED`.
+- Gelesen über `custom_components.ha_room_properties.api.query()` (Abfrage nach Namen, `API_VERSION` ≥ 2):
+  `query(hass, "climate", ["climate_entity"], area_id=…, include_shared=False)` (Raumwerte aus
+  `current_temperature`/`current_humidity` dieser Entität, wenn im Options-Flow nichts gewählt ist) und
+  `query(hass, "window", ["name", "kind", "contacts", "covers", "actuators"], area_id=…)`; neu gelesen bei
+  `SIGNAL_UPDATED`. Ältere Raumeigenschaften (typisierte API) werden nicht benutzt.
 - Angeboten über `api.register_source(hass, "lueftungsknoten", …)`: je Knoten ein Element `ventilation`, Schlüssel
   `lueftungsknoten:<mac>`, mit `fan_entity`, `mode_entity`, `state_entity`, `strength_entity`, `temperature_entity`,
   `humidity_entity`, `co2_entity`, `heat_recovery_entity`, `problem_entity`, `room_logic_entity`; alle Entitäten

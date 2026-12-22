@@ -38,17 +38,27 @@ class SourceElement:
     members: tuple[str, ...] = ()
 
 
-class FakeApi(ModuleType):
-    """Nachgebildetes ``custom_components.ha_room_properties.api``."""
+class FakeResult:
+    """Wie api.Result: Werte unter den erfragten Namen."""
 
-    API_VERSION = 1
+    def __init__(self, title: str, values: dict[str, Any]) -> None:
+        self.title = title
+        self.values = values
+
+    def get(self, name: str, default: Any = None) -> Any:
+        return self.values.get(name, default)
+
+
+class FakeApi(ModuleType):
+    """Nachgebildetes ``custom_components.ha_room_properties.api`` (API_VERSION 2)."""
+
+    API_VERSION = 2
     SIGNAL_UPDATED = SIGNAL
     SourceElement = SourceElement
 
     def __init__(self) -> None:
         super().__init__("custom_components.ha_room_properties.api")
-        self.climate: dict[str, list[Any]] = {}
-        self.windows: dict[str, list[Any]] = {}
+        self.elements: dict[tuple[str, str], list[FakeResult]] = {}
         self.sources: dict[str, Callable[[HomeAssistant], list[SourceElement]]] = {}
         self.changed: list[str] = []
 
@@ -62,14 +72,16 @@ class FakeApi(ModuleType):
     def source_changed(self, hass, key) -> None:
         self.changed.append(key)
 
-    def get_climate(self, hass, *, area_id=None, include_shared=True):
-        return self.climate.get(area_id, [])
+    def query(
+        self, hass, element_type=None, fields=None, *, area_id=None, element_id=None, include_shared=True
+    ):
+        return [
+            FakeResult(r.title, {f: r.values.get(f) for f in fields or r.values})
+            for r in self.elements.get((element_type, area_id), [])
+        ]
 
-    def get_windows(self, hass, *, area_id=None):
-        return self.windows.get(area_id, [])
-
-    def get_elements(self, hass, type_key=None, *, area_id=None, include_shared=True):
-        return []
+    def add(self, element_type: str, area_id: str, **values: Any) -> None:
+        self.elements.setdefault((element_type, area_id), []).append(FakeResult("t", values))
 
 
 @pytest.fixture
@@ -83,17 +95,21 @@ def fake_api(monkeypatch) -> FakeApi:
     return api
 
 
-def _window(name: str, contacts: list[str]) -> SimpleNamespace:
-    return SimpleNamespace(
-        name=name, kind="window", contacts=tuple(contacts), covers=("cover.c",), actuators=()
-    )
+def _window(name: str, contacts: list[str]) -> dict[str, Any]:
+    return {
+        "name": name,
+        "kind": "window",
+        "contacts": tuple(contacts),
+        "covers": ("cover.c",),
+        "actuators": (),
+    }
 
 
 async def test_room_values_from_thermostat(hass: HomeAssistant, fake_api: FakeApi) -> None:
     """Ohne eigene Auswahl kommen die Raumwerte vom Thermostat des Bereichs."""
     area = ar.async_get(hass).async_create("Raum A").id
     hass.states.async_set("climate.group_a", "auto", {"current_temperature": 20.6, "current_humidity": 46})
-    fake_api.climate[area] = [SimpleNamespace(climate_entity="climate.group_a")]
+    fake_api.add("climate", area, climate_entity="climate.group_a")
     node = add_node(hass, "x-1-lueftung-aa0001", "AA:00:00:00:00:01", area_id=area)
     await setup_integration(hass)
     assert calls_of(node, "raumwerte") == [{"temperatur": 20.6, "feuchte": 46.0}]
@@ -113,7 +129,7 @@ async def test_own_choice_beats_room_properties(hass: HomeAssistant, fake_api: F
     hass.states.async_set("climate.group_a", "auto", {"current_temperature": 20.6, "current_humidity": 46})
     hass.states.async_set("sensor.t", "19.0")
     hass.states.async_set("sensor.rh", "50")
-    fake_api.climate[area] = [SimpleNamespace(climate_entity="climate.group_a")]
+    fake_api.add("climate", area, climate_entity="climate.group_a")
     node = add_node(hass, "x-1-lueftung-aa0001", "AA:00:00:00:00:01", area_id=area)
     await setup_integration(
         hass, nodes={"aa:00:00:00:00:01": {"room_temperature": "sensor.t", "room_humidity": "sensor.rh"}}
@@ -126,7 +142,8 @@ async def test_windows_in_overview(hass: HomeAssistant, fake_api: FakeApi) -> No
     area = ar.async_get(hass).async_create("Raum A").id
     hass.states.async_set("binary_sensor.w1", "off")
     hass.states.async_set("sensor.w2", "tilted")
-    fake_api.windows[area] = [_window("W1", ["binary_sensor.w1"]), _window("W2", ["sensor.w2"])]
+    fake_api.add("window", area, **_window("W1", ["binary_sensor.w1"]))
+    fake_api.add("window", area, **_window("W2", ["sensor.w2"]))
     add_node(hass, "x-1-lueftung-aa0001", "AA:00:00:00:00:01", area_id=area)
     await setup_integration(hass)
     data = build_overview(hass)
@@ -149,7 +166,7 @@ async def test_update_signal_reads_again(hass: HomeAssistant, fake_api: FakeApi)
     await setup_integration(hass)
     assert calls_of(node, "raumwerte") == []
     hass.states.async_set("climate.group_a", "auto", {"current_temperature": 21.0, "current_humidity": 40})
-    fake_api.climate[area] = [SimpleNamespace(climate_entity="climate.group_a")]
+    fake_api.add("climate", area, climate_entity="climate.group_a")
     async_dispatcher_send(hass, SIGNAL, SimpleNamespace(types={"climate"}, area_ids={area}))
     await hass.async_block_till_done()
     # Änderungen werden höchstens alle 30 s gesendet
@@ -190,3 +207,15 @@ async def test_without_room_properties(hass: HomeAssistant) -> None:
     data = build_overview(hass)
     assert data["room_properties"] is False
     assert data["floors"][0]["nodes"][0]["room"] is None
+
+
+async def test_old_room_properties_is_ignored(hass: HomeAssistant, fake_api: FakeApi) -> None:
+    """Raumeigenschaften vor der Abfrage nach Namen (API_VERSION 1) wird nicht benutzt."""
+    fake_api.API_VERSION = 1
+    area = ar.async_get(hass).async_create("Raum A").id
+    hass.states.async_set("climate.group_a", "auto", {"current_temperature": 20.6, "current_humidity": 46})
+    fake_api.add("climate", area, climate_entity="climate.group_a")
+    node = add_node(hass, "x-1-lueftung-aa0001", "AA:00:00:00:00:01", area_id=area)
+    await setup_integration(hass)
+    assert calls_of(node, "raumwerte") == []
+    assert fake_api.sources == {}

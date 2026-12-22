@@ -51,9 +51,17 @@ def load_api() -> ModuleType | None:
         from custom_components.ha_room_properties import api  # noqa: PLC0415
     except ImportError:
         return None
-    if getattr(api, "API_VERSION", 0) < 1:
+    # Abfrage nach Namen (query) ab Raumeigenschaften 0.2.0, API_VERSION 2
+    if getattr(api, "API_VERSION", 0) < 2 or not hasattr(api, "query"):
         return None
     return api
+
+
+def _entities(value: Any) -> list[str]:
+    """Liste von Entity-IDs; None/UNKNOWN/sonstiges = leer."""
+    if isinstance(value, (list, tuple)):
+        return [v for v in value if isinstance(v, str)]
+    return []
 
 
 @dataclass(frozen=True)
@@ -64,7 +72,6 @@ class RoomInfo:
     climate_entity: str | None = None
     # Fenster: {"name", "kind", "contacts", "covers", "actuators"}
     windows: tuple[dict[str, Any], ...] = ()
-    usage: str | None = None
 
 
 @dataclass
@@ -131,28 +138,28 @@ class RoomPropertiesLink:
 
     def _room(self, area_id: str) -> RoomInfo:
         assert self.api is not None
+        query = self.api.query
         climate = None
         # Nur Heizen/Kühlen dieses Raums; das Gerät muss Raumtemperatur und -feuchte kennen
-        for item in self.api.get_climate(self.hass, area_id=area_id, include_shared=False):
-            entity_id = item.climate_entity
-            state = self.hass.states.get(entity_id) if entity_id else None
+        for item in query(self.hass, "climate", ["climate_entity"], area_id=area_id, include_shared=False):
+            entity_id = item.get("climate_entity")
+            state = self.hass.states.get(entity_id) if isinstance(entity_id, str) else None
             if state is not None and "current_temperature" in state.attributes:
                 climate = entity_id
                 break
         windows = tuple(
             {
-                "name": w.name,
-                "kind": w.kind,
-                "contacts": list(w.contacts),
-                "covers": list(w.covers),
-                "actuators": list(w.actuators),
+                "name": w.get("name") or w.title,
+                "kind": w.get("kind"),
+                "contacts": _entities(w.get("contacts")),
+                "covers": _entities(w.get("covers")),
+                "actuators": _entities(w.get("actuators")),
             }
-            for w in self.api.get_windows(self.hass, area_id=area_id)
+            for w in query(
+                self.hass, "window", ["name", "kind", "contacts", "covers", "actuators"], area_id=area_id
+            )
         )
-        usage = None
-        for element in self.api.get_elements(self.hass, "room", area_id=area_id, include_shared=False):
-            usage = element.attributes.get("usage")
-        return RoomInfo(climate_entity=climate, windows=windows, usage=usage)
+        return RoomInfo(climate_entity=climate, windows=windows)
 
     def room(self, node: Node) -> RoomInfo | None:
         """Raumdaten des Bereichs eines Knotens."""
@@ -170,7 +177,7 @@ class RoomPropertiesLink:
 
     @callback
     def _on_update(self, update: Any) -> None:
-        if {"climate", "window", "room"} & set(getattr(update, "types", ())):
+        if {"climate", "window"} & set(getattr(update, "types", ())):
             self.refresh()
 
     @callback
