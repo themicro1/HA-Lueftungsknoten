@@ -45,7 +45,8 @@ RP_DOMAIN = "ha_room_properties"
 SOURCE_NAME = "Lüftungsknoten"
 
 # API-Versionen von Raumeigenschaften, gegen die diese Integration gebaut und getestet ist
-EXPECTED_CURRENT = 2
+# (current 3: register_source und die Entitätsfelder der Lüftung)
+EXPECTED_CURRENT = 3
 EXPECTED_COMPATIBLE = 2
 # Ohne „compatible“ (Raumeigenschaften bis 0.2.0): Abfrage nach Namen gibt es ab API_VERSION 2
 MIN_API_VERSION = 2
@@ -114,6 +115,15 @@ def api_status(api: ModuleType | None) -> str:
     """Wie gut die installierte API zu dieser Integration passt."""
     if api is None:
         return STATUS_MISSING
+    if not hasattr(api, "query"):
+        return STATUS_INCOMPATIBLE
+    check = getattr(api, "check_version", None)
+    if callable(check):
+        try:
+            result = check(EXPECTED_CURRENT, EXPECTED_COMPATIBLE)
+        except Exception:
+            return STATUS_INCOMPATIBLE
+        return {"ok": STATUS_OK, "newer": STATUS_CURRENT_DIFFERS}.get(result, STATUS_INCOMPATIBLE)
     current, compatible = api_versions(api)
     if compatible != EXPECTED_COMPATIBLE or not hasattr(api, "query"):
         return STATUS_INCOMPATIBLE

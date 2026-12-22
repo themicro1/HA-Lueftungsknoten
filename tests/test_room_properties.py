@@ -52,7 +52,8 @@ class FakeResult:
 class FakeApi(ModuleType):
     """Nachgebildetes ``custom_components.ha_room_properties.api`` (API_VERSION 2)."""
 
-    API_VERSION = 2
+    API_VERSION_CURRENT = 3
+    API_VERSION_COMPATIBLE = 2
     SIGNAL_UPDATED = SIGNAL
     SourceElement = SourceElement
 
@@ -209,8 +210,12 @@ async def test_without_room_properties(hass: HomeAssistant) -> None:
     assert data["floors"][0]["nodes"][0]["room"] is None
 
 
-async def test_old_room_properties_is_ignored(hass: HomeAssistant, fake_api: FakeApi) -> None:
-    """Raumeigenschaften vor der Abfrage nach Namen (API_VERSION 1) wird nicht benutzt."""
+async def test_old_room_properties_is_ignored(
+    hass: HomeAssistant, fake_api: FakeApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Raumeigenschaften vor der Abfrage nach Namen (nur API_VERSION 1) wird nicht benutzt."""
+    monkeypatch.delattr(FakeApi, "API_VERSION_CURRENT")
+    monkeypatch.delattr(FakeApi, "API_VERSION_COMPATIBLE")
     fake_api.API_VERSION = 1
     area = ar.async_get(hass).async_create("Raum A").id
     hass.states.async_set("climate.group_a", "auto", {"current_temperature": 20.6, "current_humidity": 46})
@@ -237,8 +242,7 @@ async def test_current_differs_warns_and_keeps_working(
     hass: HomeAssistant, fake_api: FakeApi, caplog: pytest.LogCaptureFixture
 ) -> None:
     """Abweichendes „current“: Warnung (Log, Reparatur), sonst läuft alles normal."""
-    fake_api.API_VERSION_CURRENT = 3
-    fake_api.API_VERSION_COMPATIBLE = 2
+    fake_api.API_VERSION_CURRENT = 4
     area = ar.async_get(hass).async_create("Raum A").id
     hass.states.async_set("climate.group_a", "auto", {"current_temperature": 20.6, "current_humidity": 46})
     fake_api.add("climate", area, climate_entity="climate.group_a")
@@ -246,7 +250,7 @@ async def test_current_differs_warns_and_keeps_working(
     await setup_integration(hass)
     assert calls_of(node, "raumwerte") == [{"temperatur": 20.6, "feuchte": 46.0}]
     assert "lueftungsknoten" in fake_api.sources
-    assert "andere API-Version (current 3, erwartet 2)" in caplog.text
+    assert "andere API-Version (current 4, erwartet 3)" in caplog.text
     issue = ir.async_get(hass).async_get_issue("lueftungsknoten", "room_properties_api")
     assert issue is not None and issue.translation_key == "room_properties_current_differs"
     assert build_overview(hass)["room_properties_api"] == "current_differs"
@@ -256,7 +260,7 @@ async def test_incompatible_uses_stored_values(
     hass: HomeAssistant, fake_api: FakeApi, hass_storage: dict[str, Any], caplog: pytest.LogCaptureFixture
 ) -> None:
     """Anderes „compatible“: API nicht aufrufen, mit gespeicherten Raumdaten weiter, warnen."""
-    fake_api.API_VERSION_CURRENT = 4
+    fake_api.API_VERSION_CURRENT = 5
     fake_api.API_VERSION_COMPATIBLE = 3
     area = ar.async_get(hass).async_create("Raum A").id
     hass_storage[STORE_KEY] = _stored_room(area)
@@ -301,3 +305,19 @@ async def test_values_are_saved_and_used_on_error(
     hub.room_properties.refresh()
     node = next(iter(hub.nodes.values()))
     assert hub.room_properties.room(node).climate_entity == "climate.group_a"
+
+
+async def test_check_version_of_room_properties_is_used(hass: HomeAssistant, fake_api: FakeApi) -> None:
+    """Hat Raumeigenschaften check_version(), entscheidet es."""
+    asked: list[tuple[int, int]] = []
+
+    def check_version(current: int, compatible: int) -> str:
+        asked.append((current, compatible))
+        return "incompatible"
+
+    fake_api.check_version = check_version  # type: ignore[attr-defined]
+    add_node(hass, "x-1-lueftung-aa0001", "AA:00:00:00:00:01")
+    await setup_integration(hass)
+    assert asked and asked[0] == (3, 2)
+    assert build_overview(hass)["room_properties_api"] == "incompatible"
+    assert fake_api.sources == {}

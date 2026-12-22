@@ -89,7 +89,7 @@ Raum gibt und in welcher Entität ihre wichtigen Eigenschaften stehen:
 
 **API-Version:** Raumeigenschaften nennt eine Version „current“ (steigt mit jeder neuen oder geänderten
 Funktion) und „compatible“ (steigt nur, wenn etwas wegfällt oder sich anders verhält). Lüftungsknoten ist für
-current 2 / compatible 2 gebaut.
+current 3 / compatible 2 gebaut (current 3 bringt das Anbieten der Knoten).
 
 - **current weicht ab:** Warnung im Log und als Reparatur-Hinweis, sonst läuft alles normal.
 - **compatible passt nicht:** zusätzlich wird Raumeigenschaften nicht mehr abgefragt und die Knoten werden dort
