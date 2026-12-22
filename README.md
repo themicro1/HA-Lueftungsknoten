@@ -4,7 +4,8 @@ Home-Assistant-Integration (Custom Component, HACS) für die
 [Lüftungsknoten](https://github.com/themicro1/Lueftungsknoten) – ESPHome-Knoten (ESP32-C6, Thread, RS-485), die
 dezentrale inVENTer-Lüfter mit Wärmerückgewinnung steuern.
 
-> **Status: 0.4.0 (Raumwerte an alle Knoten, Stockwerke aus den Knoten, Anbindung an Raumeigenschaften).** Getestet mit nachgebildeten Knoten (pytest), noch nicht im echten Haus.
+> **Status: 0.5.0 (drei Karten: Haus, Luftweg, Liste).** Senden und Entitäten laufen mit einem echten Knoten; die Karten sind
+> mit nachgebildeten Werten im Browser geprüft, noch nicht in Home Assistant.
 > Bis zum Umstieg übernimmt eine Automation die Aufgabe: [`beispiele/uebergang-automation.yaml`](beispiele/uebergang-automation.yaml).
 
 ## Aufgabe
@@ -130,21 +131,44 @@ Warnungen: nicht verbunden, Firmware < 2.10.0 (nur Hinweis), nicht eingerichtet 
 Adresskonflikt, Eingänge veraltet („zu alt“ in „Eingänge“), Thread schwach (Linkqualität ≤ 1 oder Signal
 < −85 dBm), kein/mehrere Koordinatoren.
 
-## Karte
+## Karten
 
-Die Karte wird automatisch geladen (keine Ressource von Hand nötig):
+Drei Karten, automatisch geladen (keine Ressource von Hand nötig) und in der Kartenauswahl unter „Lüftungsknoten“:
+
+| Karte | zeigt |
+|---|---|
+| `custom:lueftungsknoten-house-card` | **Haus** im Schnitt: jedes Stockwerk mit seinen Knoten und der Luftbilanz, Außenluft, Knoten ohne Stockwerk darunter. Klick auf einen Knoten öffnet seinen Luftweg. |
+| `custom:lueftungsknoten-airflow-card` | **Luftweg** eines Knotens: Wand mit Lüfter und Wärmespeicher, Temperaturen, Wärmerückgewinnung, Fensterrand gegen Taupunkt, Verlauf der Feuchte, Bedienung |
+| `custom:lueftungsknoten-card` | **Liste**: eine Zeile je Knoten; Klick öffnet den Lüfter |
+
+```yaml
+type: custom:lueftungsknoten-house-card
+# title: Lüftung          # "" = ohne Titel
+# hours: 24               # Stunden im Verlauf (1–168)
+# show_history: true
+# show_controls: true     # Automatik, Boost, Entfeuchten, Aus
+```
+
+```yaml
+type: custom:lueftungsknoten-airflow-card
+# node: D 4               # ohne Angabe: Auswahl aller Knoten oben auf der Karte
+# hours, show_history, show_controls wie oben
+```
 
 ```yaml
 type: custom:lueftungsknoten-card
-# title: Lüftung        # optional, "" = ohne Titel
-# floors: [Oben]        # optional, Namen wie am Knoten; sonst alle Stockwerke mit Knoten
-# show_room: true       # Raumtemperatur/-feuchte
-# show_hrv: true        # Wärmerückgewinnung letzte Phase
+# title: Lüftung
+# floors: [Oben]          # Namen wie am Knoten; sonst alle Stockwerke mit Knoten
+# show_room: true         # Raumtemperatur/-feuchte
+# details: false          # Koordinator, Teilnehmer, Luftbilanz, letzte Phase, Raumlogik, Wärmerückgewinnung
+# show_hrv: true          # Wärmerückgewinnung in den Einzelheiten
 ```
 
-Je Stockwerk: Koordinator, Teilnehmer, Luftbilanz, Stärke; je Knoten: Zustand, Lüfterstärke, Raumlogik,
-Wärmerückgewinnung, Frost/Abtauen, Warnungen, offene Fenster (aus Raumeigenschaften). Klick öffnet den Lüfter des
-Knotens.
+- **Zuluft/Abluft live:** Die Pfeile brauchen „Richtung Lüfter 1/2“ des Knotens. Beide sind ab Werk deaktiviert, weil
+  sie bei jedem Wechsel melden. Ohne sie zeigt die Karte Doppelpfeile (Wechselbetrieb); beim Abtauen und bei fester
+  Richtung stimmt die Richtung trotzdem.
+- **Verlauf** kommt aus dem Recorder und braucht einen eigenen Feuchtesensor am Knoten; sonst entfällt er.
+- **Boost** überlagert die Betriebsart und wird deshalb getrennt geschaltet; bei „Aus“ ist er gesperrt.
 
 ## Diagnose
 

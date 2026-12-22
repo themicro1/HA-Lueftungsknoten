@@ -697,6 +697,7 @@ class LueftungsHub:
         return {
             "floors": floors,
             "unassigned": unassigned,
+            "outdoor": {"temperature": self.outdoor_temperature, "humidity": self.outdoor_humidity},
             "last_send": self.last_send.isoformat() if self.last_send else None,
             "room_properties": self.room_properties.loaded,
             "room_properties_api": self.room_properties.status,

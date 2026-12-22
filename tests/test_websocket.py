@@ -27,6 +27,12 @@ async def test_overview_and_subscribe(hass: HomeAssistant, hass_ws_client) -> No
     assert entry["short_name"] == "X 1"
     assert entry["entities"]["role"] == node.eid("Busrolle")
     assert entry["own_room_sensor"] is True
+    # Werte für den Luftweg; fehlende Entitäten (zweiter Lüfter) fehlen auch hier
+    assert entry["entities"]["window_edge"] == node.eid("Fenster Randtemperatur")
+    assert entry["entities"]["inside_1"] == node.eid("Lüfter 1 innen")
+    assert entry["entities"]["outside_1"] == node.eid("Lüfter 1 außen")
+    assert "inside_2" not in entry["entities"]
+    assert set(msg["result"]["outdoor"]) == {"temperature", "humidity"}
     assert msg["result"]["entities"]["warning"].startswith("binary_sensor.")
 
     await client.send_json_auto_id({"type": "lueftungsknoten/subscribe"})
