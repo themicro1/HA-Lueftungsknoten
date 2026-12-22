@@ -61,7 +61,7 @@ umbenannte Entity-IDs stören nicht. Knoten unter Firmware 2.10.0 werden angezei
 ## Raumeigenschaften
 
 Ist die Integration [Raumeigenschaften](https://github.com/themicro1/HA-Room-Properties) (`ha_room_properties`,
-ab 0.3.0) eingerichtet, arbeiten beide zusammen. Ohne sie läuft alles wie bisher.
+ab 0.4.0) eingerichtet, arbeiten beide zusammen. Ohne sie läuft alles wie bisher.
 
 **Lesen** (je Bereich eines Knotens):
 
@@ -92,7 +92,8 @@ steht dort, welche Geräte es im Raum gibt und in welcher Entität ihre wichtige
 
 **API-Version:** Raumeigenschaften nennt eine Version „current“ (steigt mit jeder neuen oder geänderten
 Funktion) und „compatible“ (steigt nur, wenn etwas wegfällt oder sich anders verhält). Lüftungsknoten ist für
-current 3 / compatible 2 gebaut (current 3 bringt das Anbieten der Knoten).
+current 4 / compatible 3 gebaut, also Raumeigenschaften ab 0.4.0. Beide zusammen aktualisieren und HA einmal neu
+starten; solange nur eine von beiden neu ist, gelten die gespeicherten Raumdaten.
 
 - **current weicht ab:** Warnung im Log und als Reparatur-Hinweis, sonst läuft alles normal.
 - **compatible passt nicht:** zusätzlich wird Raumeigenschaften nicht mehr abgefragt und die Knoten werden dort

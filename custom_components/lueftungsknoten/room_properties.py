@@ -45,9 +45,10 @@ RP_DOMAIN = "ha_room_properties"
 SOURCE_NAME = "Lüftungsknoten"
 
 # API-Versionen von Raumeigenschaften, gegen die diese Integration gebaut und getestet ist
-# (current 3: register_source und die Entitätsfelder der Lüftung)
-EXPECTED_CURRENT = 3
-EXPECTED_COMPATIBLE = 2
+# (current 4 / compatible 3: Bereichssensor mit Text statt Zahl;
+# hier nicht benutzt, Abfrage und Anmeldung sind unverändert)
+EXPECTED_CURRENT = 4
+EXPECTED_COMPATIBLE = 3
 # Ohne „compatible“ (Raumeigenschaften bis 0.2.0): Abfrage nach Namen gibt es ab API_VERSION 2
 MIN_API_VERSION = 2
 
