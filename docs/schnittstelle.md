@@ -63,7 +63,7 @@ Wechselbedarf, WRG Lüfter x letzte Phase/Tagesmittel, Lüfterfehler, Thread Sig
 
 ## Raumeigenschaften
 
-Optional, ab Raumeigenschaften 0.2.0 (`ha_room_properties`):
+Optional, ab Raumeigenschaften 0.3.0 (`ha_room_properties`, API current 3 / compatible 2):
 
 - Gelesen über `custom_components.ha_room_properties.api.query()` (Abfrage nach Namen, `API_VERSION` ≥ 2):
   `query(hass, "climate", ["climate_entity"], area_id=…, include_shared=False)` (Raumwerte aus
@@ -81,3 +81,6 @@ Optional, ab Raumeigenschaften 0.2.0 (`ha_room_properties`):
   `lueftungsknoten:<mac>`, mit `fan_entity`, `mode_entity`, `state_entity`, `strength_entity`, `temperature_entity`,
   `humidity_entity`, `co2_entity`, `heat_recovery_entity`, `problem_entity`, `room_logic_entity`; alle Entitäten
   des Knotens als `members`. Nach jeder Neuerkennung der Knoten `api.source_changed()`.
+  Raumeigenschaften übernimmt eindeutige Elemente (`certain`, genau ein Bereich, kein mögliches Doppel) direkt,
+  wenn dort `auto_add` an ist (Standard), sonst als Vorschlag. Nach dem Abmelden der Quelle bleiben übernommene
+  Elemente stehen.

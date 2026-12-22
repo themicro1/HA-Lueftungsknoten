@@ -60,7 +60,7 @@ umbenannte Entity-IDs stören nicht. Knoten unter Firmware 2.10.0 werden angezei
 ## Raumeigenschaften
 
 Ist die Integration [Raumeigenschaften](https://github.com/themicro1/HA-Room-Properties) (`ha_room_properties`,
-ab 0.2.0) eingerichtet, arbeiten beide zusammen. Ohne sie läuft alles wie bisher.
+ab 0.3.0) eingerichtet, arbeiten beide zusammen. Ohne sie läuft alles wie bisher.
 
 **Lesen** (je Bereich eines Knotens):
 
@@ -71,8 +71,10 @@ ab 0.2.0) eingerichtet, arbeiten beide zusammen. Ohne sie läuft alles wie bishe
   die Übersicht (`lueftungsknoten/overview`) je Knoten unter `room` Thermostat, Fenster mit Kontakten und Behang.
 
 **Veröffentlichen:** Jeder Knoten wird Raumeigenschaften als Element **Lüftung** angeboten (Quelle
-„Lüftungsknoten“). Raumeigenschaften zeigt es als Vorschlag; nach dem Übernehmen steht dort, welche Geräte es im
-Raum gibt und in welcher Entität ihre wichtigen Eigenschaften stehen:
+„Lüftungsknoten“). Ein Knoten mit Bereich, der kein mögliches Doppel ist, wird dort direkt übernommen, solange
+„Eindeutiges ohne Nachfrage übernehmen“ an ist (Standard); sonst erscheint er unter „Vorschläge“. Beides und die
+Quelle „Lüftungsknoten“ selbst stellst du bei der Integration Raumeigenschaften unter „Konfigurieren“ ein. Danach
+steht dort, welche Geräte es im Raum gibt und in welcher Entität ihre wichtigen Eigenschaften stehen:
 
 | Feld | Entität des Knotens |
 |---|---|

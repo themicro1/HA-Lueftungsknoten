@@ -5,7 +5,7 @@ Lesen: je Bereich eines Knotens die Heizungsgruppe/das Thermostat (Raumwerte aus
 
 Veröffentlichen: je Knoten ein Element Lüftung über ``api.register_source()``: System, Lüfter,
 Betriebsart und in welcher Entität Zustand, Stärke, Raumwerte, WRG, Störung und Raumlogik stehen.
-Raumeigenschaften schlägt das Element vor; der Nutzer übernimmt es dort.
+Eindeutige Elemente übernimmt Raumeigenschaften direkt (dort abschaltbar), sonst als Vorschlag.
 
 Raumeigenschaften ist optional: Fehlt es, läuft alles ohne diese Daten.
 
