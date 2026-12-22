@@ -4,7 +4,7 @@ Home-Assistant-Integration (Custom Component, HACS) für die
 [Lüftungsknoten](https://github.com/themicro1/Lueftungsknoten) – ESPHome-Knoten (ESP32-C6, Thread, RS-485), die
 dezentrale inVENTer-Lüfter mit Wärmerückgewinnung steuern.
 
-> **Status: 0.3.0 (Stockwerke aus den Knoten, Anbindung an Raumeigenschaften).** Getestet mit nachgebildeten Knoten (pytest), noch nicht im echten Haus.
+> **Status: 0.3.1 (Stockwerke aus den Knoten, Anbindung an Raumeigenschaften).** Getestet mit nachgebildeten Knoten (pytest), noch nicht im echten Haus.
 > Bis zum Umstieg übernimmt eine Automation die Aufgabe: [`beispiele/uebergang-automation.yaml`](beispiele/uebergang-automation.yaml).
 
 ## Aufgabe

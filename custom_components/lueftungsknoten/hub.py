@@ -162,6 +162,7 @@ class LueftungsHub:
         """Hub für einen Config-Entry."""
         self.hass = hass
         self.entry = entry
+        self.house_device_id: str | None = None  # Gerät "Haus", gesetzt beim Einrichten
         self.nodes: dict[str, Node] = {}
         self.sent: dict[str, dict[str, SentValue]] = {}
         self.last_send: datetime | None = None

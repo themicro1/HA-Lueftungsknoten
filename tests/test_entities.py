@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr, entity_registry as er
+import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.lueftungsknoten import async_remove_config_entry_device
@@ -150,7 +151,9 @@ async def test_remove_floor_device(hass: HomeAssistant) -> None:
     dev_reg = dr.async_get(hass)
 
     def device(scope: str) -> dr.DeviceEntry | None:
-        return dev_reg.async_get_device(identifiers={("lueftungsknoten", f"{entry.entry_id}_{scope}")})
+        identifier = ("lueftungsknoten", f"{entry.entry_id}_{scope}")
+        devices = dr.async_entries_for_config_entry(dev_reg, entry.entry_id)
+        return next((d for d in devices if identifier in d.identifiers), None)
 
     assert not await async_remove_config_entry_device(hass, entry, device("unten"))
     assert not await async_remove_config_entry_device(hass, entry, device("house"))
@@ -183,3 +186,19 @@ async def test_existing_floor_entities_survive_update(hass: HomeAssistant) -> No
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     assert hass.states.get(old.entity_id).state == "X 1 LUEFTUNG 000001"
+
+
+async def test_floor_linked_to_house_without_deprecations(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Stockwerk hängt am Gerät Haus; HA meldet keine veralteten Aufrufe der Integration."""
+    add_node(hass, "x-1-lueftung-000001", MAC_A)
+    entry = await setup_integration(hass)
+    ent_reg = er.async_get(hass)
+    dev_reg = dr.async_get(hass)
+    house = dev_reg.async_get(ent_reg.async_get(_eid(hass, entry.entry_id, "house_nodes_online")).device_id)
+    floor = dev_reg.async_get(ent_reg.async_get(_eid(hass, entry.entry_id, "unten_coordinator")).device_id)
+    assert house.name == "Ventilation"
+    assert floor.via_device_id == house.id
+    reports = [r.getMessage() for r in caplog.records if "Detected that custom integration" in r.getMessage()]
+    assert reports == []

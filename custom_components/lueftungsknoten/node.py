@@ -7,6 +7,7 @@ die kann der Nutzer umbenennen.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 import re
 
@@ -253,9 +254,24 @@ def _map_entities(entries: list[er.RegistryEntry]) -> dict[str, str]:
     return result
 
 
+def _devices(dev_reg: dr.DeviceRegistry) -> Iterator[dr.DeviceEntry]:
+    """Alle Geräte. Neuere HA-Versionen liefern beim Durchlaufen Geräte, ältere (Mapping) deren IDs."""
+    for item in dev_reg.devices:
+        device = dev_reg.async_get(item) if isinstance(item, str) else item
+        if device is not None:
+            yield device
+
+
+def _config_entry_ids(device: dr.DeviceEntry) -> set[str]:
+    """Config-Entries des Geräts: in neueren HA-Versionen genau einer, in älteren mehrere möglich."""
+    if (entry_id := getattr(device, "config_entry_id", None)) is not None:
+        return {entry_id}
+    return device.config_entries
+
+
 def _esphome_name(hass: HomeAssistant, device: dr.DeviceEntry) -> str | None:
     """ESPHome-Knotenname (``esphome: name``) aus dem Config-Entry der ESPHome-Integration."""
-    for entry_id in device.config_entries:
+    for entry_id in _config_entry_ids(device):
         entry = hass.config_entries.async_get_entry(entry_id)
         if entry is None or entry.domain != ESPHOME_DOMAIN:
             continue
@@ -273,7 +289,7 @@ def discover_nodes(hass: HomeAssistant) -> dict[str, Node]:
     dev_reg = dr.async_get(hass)
     ent_reg = er.async_get(hass)
     nodes: dict[str, Node] = {}
-    for device in dev_reg.devices.values():
+    for device in _devices(dev_reg):
         if device.disabled:
             continue
         mac = next(
