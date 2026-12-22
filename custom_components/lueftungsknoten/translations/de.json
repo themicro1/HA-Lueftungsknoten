@@ -1,0 +1,92 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Lüftungsknoten",
+        "description": "Gefundene Lüfterknoten: {count}. Die Integration sendet die Außenluft an den Koordinator jedes Busses; er verteilt sie an alle Knoten des Stockwerks. Raumwerte und Anwesenheit je Knoten stellst du danach unter „Konfigurieren“ ein.",
+        "data": {
+          "outdoor_temperature": "Außentemperatur",
+          "outdoor_humidity": "Außenluftfeuchte"
+        },
+        "data_description": {
+          "outdoor_temperature": "Sensor mit der Außentemperatur (z. B. Wetterstation). Leer = unbekannt.",
+          "outdoor_humidity": "Relative Feuchte außen, für den Taupunkt außen. Leer = unbekannt."
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "Die Integration ist bereits eingerichtet.",
+      "single_instance_allowed": "Die Integration ist bereits eingerichtet."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Lüftungsknoten",
+        "menu_options": {
+          "outdoor": "Außenluft",
+          "node": "Knoten einstellen",
+          "save": "Speichern und schließen"
+        }
+      },
+      "outdoor": {
+        "title": "Außenluft",
+        "data": {
+          "outdoor_temperature": "Außentemperatur",
+          "outdoor_humidity": "Außenluftfeuchte"
+        }
+      },
+      "node": {
+        "title": "Knoten wählen",
+        "description": "Knoten unter Firmware 2.10.0 werden angezeigt, aber erst nach dem Update angeschrieben.",
+        "data": { "node": "Knoten" }
+      },
+      "node_settings": {
+        "title": "{node}",
+        "description": "Firmware {firmware}. Der Knoten hat keinen eigenen Raumsensor: Temperatur und Feuchte vom selben Gerät wählen (z. B. Raumthermostat). Anwesenheit: eine gewählte Entität an = jemand da.",
+        "data": {
+          "room_temperature": "Raumtemperatur",
+          "room_humidity": "Raumluftfeuchte",
+          "presence": "Anwesenheit"
+        },
+        "data_description": {
+          "presence": "Lichter, Bewegungs-/Präsenzmelder, Personen, Zonen … Leer = nicht senden (der Knoten nimmt dann „jemand da“ an)."
+        }
+      },
+      "node_presence": {
+        "title": "{node}",
+        "description": "Firmware {firmware}. Der Knoten misst Raumtemperatur und -feuchte selbst. Anwesenheit: eine gewählte Entität an = jemand da.",
+        "data": { "presence": "Anwesenheit" },
+        "data_description": {
+          "presence": "Lichter, Bewegungs-/Präsenzmelder, Personen, Zonen … Leer = nicht senden (der Knoten nimmt dann „jemand da“ an)."
+        }
+      }
+    },
+    "error": {
+      "pair_incomplete": "Raumtemperatur und Raumluftfeuchte nur zusammen wählen.",
+      "different_devices": "Raumtemperatur und Raumluftfeuchte müssen vom selben Gerät kommen."
+    },
+    "abort": {
+      "no_nodes": "Keine Lüfterknoten gefunden (ESPHome-Geräte der Komponente luefterknoten)."
+    }
+  },
+  "device": {
+    "house": { "name": "Lüftung" },
+    "floor": { "name": "Lüftung {floor}" }
+  },
+  "entity": {
+    "sensor": {
+      "nodes_online": { "name": "Knoten verbunden" },
+      "last_send": { "name": "Letzte Sendung" },
+      "coordinator": { "name": "Koordinator" },
+      "air_balance": { "name": "Luftbilanz" },
+      "participants": { "name": "Teilnehmer" },
+      "floor_strength": { "name": "Stärke" }
+    },
+    "binary_sensor": {
+      "warning": { "name": "Warnung" },
+      "address_conflict": { "name": "Adresskonflikt" },
+      "bus_problem": { "name": "Busproblem" }
+    }
+  }
+}

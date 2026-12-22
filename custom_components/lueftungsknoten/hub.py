@@ -1,0 +1,544 @@
+"""Zentrale der Integration: Knoten verfolgen, fehlende Werte senden, Zustand für die Anzeige bündeln."""
+
+from __future__ import annotations
+
+import asyncio
+from dataclasses import dataclass
+from datetime import datetime
+import logging
+from typing import Any
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import (
+    EVENT_HOMEASSISTANT_STARTED,
+    EVENT_SERVICE_REGISTERED,
+)
+from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.helpers.debounce import Debouncer
+from homeassistant.helpers.event import (
+    async_track_state_change_event,
+    async_track_time_interval,
+)
+from homeassistant.util import dt as dt_util
+import voluptuous as vol
+
+from .const import (
+    ACTION_OUTDOOR,
+    ACTION_PRESENCE,
+    ACTION_ROOM,
+    CHANGE_COOLDOWN,
+    CONF_NODES,
+    CONF_OUTDOOR_HUMIDITY,
+    CONF_OUTDOOR_TEMPERATURE,
+    CONF_PRESENCE,
+    CONF_ROOM_HUMIDITY,
+    CONF_ROOM_TEMPERATURE,
+    COORDINATOR_ROLES,
+    FLOORS,
+    HUMIDITY_DELTA,
+    INFO_WARNINGS,
+    PRESENCE_ACTIVE_STATES,
+    PRESENCE_COOLDOWN,
+    REDISCOVER_COOLDOWN,
+    SEND_INTERVAL,
+    TEMPERATURE_DELTA,
+    THREAD_LINK_QUALITY_WEAK,
+    THREAD_RSSI_WEAK,
+    UNKNOWN_VALUE,
+    WARN_ADDRESS_CONFLICT,
+    WARN_FAN_FAULT,
+    WARN_FIRMWARE,
+    WARN_INPUTS_STALE,
+    WARN_MULTIPLE_COORDINATORS,
+    WARN_NO_COORDINATOR,
+    WARN_OFFLINE,
+    WARN_THREAD_WEAK,
+    WARN_UNCONFIGURED,
+)
+from .node import ESPHOME_DOMAIN, Node, discover_nodes, has_value
+
+_LOGGER = logging.getLogger(__name__)
+
+SERVICE_TIMEOUT = 10.0  # s je Aufruf; ein hängender Knoten hält die anderen nicht auf
+
+# Knoten-Entitäten, deren Änderung die Anzeige (Stockwerk/Haus) betrifft
+_WATCHED_NODE_KEYS = (
+    "role",
+    "floor",
+    "configuration",
+    "inputs",
+    "air_balance",
+    "participants",
+    "floor_strength",
+    "address_conflict",
+    "fan_fault",
+    "thread_link_quality",
+    "thread_signal",
+)
+
+
+@dataclass
+class SentValue:
+    """Zuletzt an einen Knoten gesendeter Wert."""
+
+    data: dict[str, Any]
+    time: datetime
+    ok: bool
+    error: str | None = None
+
+
+def node_options(entry: ConfigEntry, mac: str) -> dict[str, Any]:
+    """Optionen eines Knotens (Raumwerte-Quellen, Anwesenheit)."""
+    return dict(entry.options.get(CONF_NODES, {}).get(mac, {}))
+
+
+def _float_or_unknown(hass: HomeAssistant, entity_id: str | None) -> float:
+    if not entity_id:
+        return UNKNOWN_VALUE
+    state = hass.states.get(entity_id)
+    if not has_value(state):
+        return UNKNOWN_VALUE
+    try:
+        return round(float(state.state), 2)  # type: ignore[union-attr]
+    except ValueError:
+        return UNKNOWN_VALUE
+
+
+def presence_from_states(hass: HomeAssistant, entity_ids: list[str]) -> bool | None:
+    """Eine Quelle "an" = jemand da; alle unbekannt = None (nicht senden, Knoten nimmt "jemand da" an)."""
+    known = False
+    for entity_id in entity_ids:
+        state = hass.states.get(entity_id)
+        if not has_value(state):
+            continue
+        known = True
+        value = state.state  # type: ignore[union-attr]
+        if value in PRESENCE_ACTIVE_STATES:
+            return True
+        # Zone: Zustand = Anzahl Personen darin
+        if entity_id.startswith("zone."):
+            try:
+                if int(float(value)) > 0:
+                    return True
+            except ValueError:
+                pass
+    return False if known else None
+
+
+def _significant(prev: SentValue | None, data: dict[str, Any]) -> bool:
+    if prev is None or not prev.ok:
+        return True
+    for key, value in data.items():
+        old = prev.data.get(key)
+        if isinstance(value, bool) or old is None:
+            if value != old:
+                return True
+            continue
+        if (value == UNKNOWN_VALUE) != (old == UNKNOWN_VALUE):
+            return True
+        delta = HUMIDITY_DELTA if key == "feuchte" else TEMPERATURE_DELTA
+        if abs(float(value) - float(old)) >= delta:
+            return True
+    return False
+
+
+class LueftungsHub:
+    """Verfolgt die Knoten und sendet ihnen die fehlenden Werte."""
+
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
+        """Hub für einen Config-Entry."""
+        self.hass = hass
+        self.entry = entry
+        self.nodes: dict[str, Node] = {}
+        self.sent: dict[str, dict[str, SentValue]] = {}
+        self.last_send: datetime | None = None
+        self._listeners: list[CALLBACK_TYPE] = []
+        self._unsubs: list[CALLBACK_TYPE] = []
+        self._state_unsub: CALLBACK_TYPE | None = None
+        self._started_unsub: CALLBACK_TYPE | None = None
+        self._source_map: dict[str, set[str]] = {}
+        self._presence_map: dict[str, set[str]] = {}
+        self._role_map: dict[str, str] = {}
+        self._lock = asyncio.Lock()
+        self._force_nodes: set[str] = set()
+        self._presence_nodes: set[str] = set()
+        self._change_debouncer = Debouncer(
+            hass,
+            _LOGGER,
+            cooldown=CHANGE_COOLDOWN,
+            immediate=True,
+            function=self._async_send_changes,
+            background=True,
+        )
+        self._presence_debouncer = Debouncer(
+            hass,
+            _LOGGER,
+            cooldown=PRESENCE_COOLDOWN,
+            immediate=True,
+            function=self._async_send_presence_changes,
+            background=True,
+        )
+        self._rediscover_debouncer = Debouncer(
+            hass,
+            _LOGGER,
+            cooldown=REDISCOVER_COOLDOWN,
+            immediate=False,
+            function=self._async_rediscover,
+            background=True,
+        )
+
+    # ------------------------------------------------------------------ Lebenszyklus
+
+    @property
+    def outdoor_temperature(self) -> str | None:
+        """Quelle Außentemperatur."""
+        return self.entry.options.get(CONF_OUTDOOR_TEMPERATURE)
+
+    @property
+    def outdoor_humidity(self) -> str | None:
+        """Quelle Außenfeuchte."""
+        return self.entry.options.get(CONF_OUTDOOR_HUMIDITY)
+
+    async def async_setup(self) -> None:
+        """Knoten finden, Ereignisse abonnieren, Senden einplanen."""
+        self.nodes = discover_nodes(self.hass)
+        self._subscribe_states()
+        self._unsubs.append(async_track_time_interval(self.hass, self._async_periodic, SEND_INTERVAL))
+        self._unsubs.append(
+            self.hass.bus.async_listen(dr.EVENT_DEVICE_REGISTRY_UPDATED, self._on_registry_event)
+        )
+        self._unsubs.append(
+            self.hass.bus.async_listen(er.EVENT_ENTITY_REGISTRY_UPDATED, self._on_registry_event)
+        )
+        self._unsubs.append(self.hass.bus.async_listen(EVENT_SERVICE_REGISTERED, self._on_service_registered))
+        if self.hass.is_running:
+            self.hass.async_create_background_task(self.async_send(force=True), "lueftungsknoten_send")
+        else:
+            self._started_unsub = self.hass.bus.async_listen_once(
+                EVENT_HOMEASSISTANT_STARTED, self._async_on_started
+            )
+
+    async def async_unload(self) -> None:
+        """Alles abbestellen."""
+        for unsub in self._unsubs:
+            unsub()
+        self._unsubs.clear()
+        if self._started_unsub:
+            self._started_unsub()
+            self._started_unsub = None
+        if self._state_unsub:
+            self._state_unsub()
+            self._state_unsub = None
+        self._change_debouncer.async_shutdown()
+        self._presence_debouncer.async_shutdown()
+        self._rediscover_debouncer.async_shutdown()
+
+    @callback
+    def async_add_listener(self, update: CALLBACK_TYPE) -> CALLBACK_TYPE:
+        """Entität/Karte über Änderungen informieren."""
+        self._listeners.append(update)
+
+        @callback
+        def remove() -> None:
+            self._listeners.remove(update)
+
+        return remove
+
+    @callback
+    def _notify(self) -> None:
+        for update in list(self._listeners):
+            update()
+
+    # ------------------------------------------------------------------ Ereignisse
+
+    async def _async_on_started(self, _event: Event) -> None:
+        self._started_unsub = None  # ``async_listen_once`` hat sich selbst abbestellt
+        await self.async_send(force=True)
+
+    async def _async_periodic(self, _now: datetime) -> None:
+        await self.async_send(force=True)
+
+    @callback
+    def _on_registry_event(self, event: Event) -> None:
+        self._rediscover_debouncer.async_schedule_call()
+
+    @callback
+    def _on_service_registered(self, event: Event) -> None:
+        if event.data.get("domain") != ESPHOME_DOMAIN:
+            return
+        service = str(event.data.get("service", ""))
+        for node in self.nodes.values():
+            if service in {node.service_name(a) for a in (ACTION_OUTDOOR, ACTION_ROOM, ACTION_PRESENCE)}:
+                # Knoten gerade (neu) verbunden, z. B. nach OTA auf 2.10.0
+                self._force_nodes.add(node.mac)
+                self._rediscover_debouncer.async_schedule_call()
+
+    async def _async_rediscover(self) -> None:
+        self.nodes = discover_nodes(self.hass)
+        self._subscribe_states()
+        self._notify()
+        if self._force_nodes:
+            forced = set(self._force_nodes)
+            self._force_nodes.clear()
+            await self.async_send(only=forced, force=True)
+
+    @callback
+    def _subscribe_states(self) -> None:
+        if self._state_unsub:
+            self._state_unsub()
+        self._source_map = {}
+        self._presence_map = {}
+        self._role_map = {}
+        watched: set[str] = set()
+        for source in (self.outdoor_temperature, self.outdoor_humidity):
+            if source:
+                watched.add(source)
+        for mac, node in self.nodes.items():
+            opts = node_options(self.entry, mac)
+            for key in (CONF_ROOM_TEMPERATURE, CONF_ROOM_HUMIDITY):
+                if source := opts.get(key):
+                    self._source_map.setdefault(source, set()).add(mac)
+                    watched.add(source)
+            for source in opts.get(CONF_PRESENCE, []):
+                self._presence_map.setdefault(source, set()).add(mac)
+                watched.add(source)
+            for key in _WATCHED_NODE_KEYS:
+                if entity_id := node.entity_id(key):
+                    watched.add(entity_id)
+            if role_entity := node.entity_id("role"):
+                self._role_map[role_entity] = mac
+        self._state_unsub = (
+            async_track_state_change_event(self.hass, sorted(watched), self._on_state_change)
+            if watched
+            else None
+        )
+
+    @callback
+    def _on_state_change(self, event: Event) -> None:
+        entity_id: str = event.data["entity_id"]
+        if entity_id in (self.outdoor_temperature, self.outdoor_humidity) or entity_id in self._source_map:
+            self._change_debouncer.async_schedule_call()
+        if entity_id in self._presence_map:
+            self._presence_nodes |= self._presence_map[entity_id]
+            self._presence_debouncer.async_schedule_call()
+        if (mac := self._role_map.get(entity_id)) is not None:
+            old = event.data.get("old_state")
+            new = event.data.get("new_state")
+            if (old.state if old else None) != (new.state if new else None):
+                # Rolle gewechselt oder Knoten wieder da: sofort alles an diesen Knoten
+                self._force_nodes.add(mac)
+                self._change_debouncer.async_schedule_call()
+        self._notify()
+
+    # ------------------------------------------------------------------ Senden
+
+    async def _async_send_changes(self) -> None:
+        forced = set(self._force_nodes)
+        self._force_nodes.clear()
+        await self.async_send(force=False, force_nodes=forced)
+
+    async def _async_send_presence_changes(self) -> None:
+        macs = set(self._presence_nodes)
+        self._presence_nodes.clear()
+        await self.async_send(only=macs, force=False, actions={ACTION_PRESENCE})
+
+    async def async_send(
+        self,
+        *,
+        force: bool,
+        only: set[str] | None = None,
+        actions: set[str] | None = None,
+        force_nodes: set[str] | None = None,
+    ) -> None:
+        """Werte an die Knoten senden.
+
+        ``force``: auch unveränderte Werte (5-min-Raster). ``only``: nur diese Knoten (MAC).
+        ``force_nodes``: an diese Knoten auch unveränderte Werte (Rollenwechsel, wieder verbunden).
+        Die Busrolle wird bei jedem Aufruf neu gelesen.
+        """
+        actions = actions or {ACTION_OUTDOOR, ACTION_ROOM, ACTION_PRESENCE}
+        async with self._lock:
+            outdoor = {
+                "temperatur": _float_or_unknown(self.hass, self.outdoor_temperature),
+                "feuchte": _float_or_unknown(self.hass, self.outdoor_humidity),
+            }
+            sent_any = False
+            for mac, node in list(self.nodes.items()):
+                if only is not None and mac not in only:
+                    continue
+                if not node.available(self.hass):
+                    continue
+                opts = node_options(self.entry, mac)
+                node_force = force or (force_nodes is not None and mac in force_nodes)
+                if (
+                    ACTION_OUTDOOR in actions
+                    and (self.outdoor_temperature or self.outdoor_humidity)
+                    and node.role(self.hass) in COORDINATOR_ROLES
+                ):
+                    sent_any |= await self._send(node, ACTION_OUTDOOR, outdoor, node_force)
+                if (
+                    ACTION_ROOM in actions
+                    and (opts.get(CONF_ROOM_TEMPERATURE) or opts.get(CONF_ROOM_HUMIDITY))
+                    and not node.has_own_room_sensor(self.hass)
+                ):
+                    room = {
+                        "temperatur": _float_or_unknown(self.hass, opts.get(CONF_ROOM_TEMPERATURE)),
+                        "feuchte": _float_or_unknown(self.hass, opts.get(CONF_ROOM_HUMIDITY)),
+                    }
+                    sent_any |= await self._send(node, ACTION_ROOM, room, node_force)
+                if ACTION_PRESENCE in actions and opts.get(CONF_PRESENCE):
+                    present = presence_from_states(self.hass, opts[CONF_PRESENCE])
+                    if present is not None:
+                        sent_any |= await self._send(node, ACTION_PRESENCE, {"anwesend": present}, node_force)
+            if sent_any:
+                self.last_send = dt_util.utcnow()
+                self._notify()
+
+    async def _send(self, node: Node, action: str, data: dict[str, Any], force: bool) -> bool:
+        """Eine Aktion an einen Knoten; True, wenn gesendet wurde."""
+        if not node.supports(self.hass, action):
+            return False
+        prev = self.sent.get(node.mac, {}).get(action)
+        if not force and not _significant(prev, data):
+            return False
+        if (
+            force
+            and prev is not None
+            and prev.ok
+            and prev.data == data
+            and (dt_util.utcnow() - prev.time).total_seconds() < CHANGE_COOLDOWN
+        ):
+            return False  # gerade eben genau so gesendet
+        service = node.service_name(action)
+        assert service is not None
+        try:
+            async with asyncio.timeout(SERVICE_TIMEOUT):
+                await self.hass.services.async_call(ESPHOME_DOMAIN, service, data, blocking=True)
+        except (HomeAssistantError, vol.Invalid, TimeoutError) as err:
+            if prev is None or prev.ok:
+                _LOGGER.warning("Senden an %s (%s) fehlgeschlagen: %r", node.name, action, err)
+            self.sent.setdefault(node.mac, {})[action] = SentValue(data, dt_util.utcnow(), False, repr(err))
+            return False
+        _LOGGER.debug("%s: %s %s", node.name, action, data)
+        self.sent.setdefault(node.mac, {})[action] = SentValue(data, dt_util.utcnow(), True)
+        return True
+
+    # ------------------------------------------------------------------ Anzeige
+
+    def nodes_on_floor(self, floor: str) -> list[Node]:
+        """Knoten eines Stockwerks, nach Name sortiert."""
+        return sorted(
+            (n for n in self.nodes.values() if n.floor_key(self.hass) == floor),
+            key=lambda n: n.name,
+        )
+
+    def coordinators(self, floor: str) -> list[Node]:
+        """Knoten mit Busrolle Koordinator/Allein auf dem Stockwerk."""
+        return [
+            n
+            for n in self.nodes_on_floor(floor)
+            if n.available(self.hass) and n.role(self.hass) in COORDINATOR_ROLES
+        ]
+
+    def coordinator(self, floor: str) -> Node | None:
+        """Der Koordinator des Stockwerks (bei mehreren der erste)."""
+        coordinators = self.coordinators(floor)
+        return coordinators[0] if coordinators else None
+
+    def node_warnings(self, node: Node) -> list[str]:
+        """Warnungen eines Knotens (Codes)."""
+        hass = self.hass
+        if not node.available(hass):
+            return [WARN_OFFLINE]
+        warnings: list[str] = []
+        if not node.firmware_ok(hass):
+            warnings.append(WARN_FIRMWARE)
+        if node.unconfigured(hass):
+            warnings.append(WARN_UNCONFIGURED)
+        if node.is_on(hass, "fan_fault"):
+            warnings.append(WARN_FAN_FAULT)
+        if node.is_on(hass, "address_conflict"):
+            warnings.append(WARN_ADDRESS_CONFLICT)
+        inputs = node.value(hass, "inputs") or ""
+        if "zu alt" in inputs:
+            warnings.append(WARN_INPUTS_STALE)
+        quality = node.number(hass, "thread_link_quality")
+        signal = node.number(hass, "thread_signal")
+        if (quality is not None and quality <= THREAD_LINK_QUALITY_WEAK) or (
+            signal is not None and signal < THREAD_RSSI_WEAK
+        ):
+            warnings.append(WARN_THREAD_WEAK)
+        return warnings
+
+    def floor_warnings(self, floor: str) -> list[str]:
+        """Warnungen des Busses eines Stockwerks."""
+        online = [
+            n for n in self.nodes_on_floor(floor) if n.available(self.hass) and not n.unconfigured(self.hass)
+        ]
+        if not online:
+            return []
+        count = len(self.coordinators(floor))
+        if count == 0:
+            return [WARN_NO_COORDINATOR]
+        if count > 1:
+            return [WARN_MULTIPLE_COORDINATORS]
+        return []
+
+    def all_warnings(self) -> list[dict[str, str]]:
+        """Alle Warnungen im Haus: [{"knoten"|"stockwerk": …, "warnung": code}]."""
+        result: list[dict[str, str]] = []
+        for floor, label in FLOORS.items():
+            result.extend({"stockwerk": label, "warnung": w} for w in self.floor_warnings(floor))
+        for node in sorted(self.nodes.values(), key=lambda n: n.name):
+            result.extend({"knoten": node.name, "warnung": w} for w in self.node_warnings(node))
+        return result
+
+    def has_problem(self) -> bool:
+        """Mindestens eine Warnung, die kein reiner Hinweis ist."""
+        return any(w["warnung"] not in INFO_WARNINGS for w in self.all_warnings())
+
+    def node_overview(self, node: Node) -> dict[str, Any]:
+        """Knoten für Karte und Websocket."""
+        hass = self.hass
+        return {
+            "mac": node.mac,
+            "name": node.name,
+            "short_name": node.short_name(),
+            "device_id": node.device_id,
+            "area_id": node.area_id,
+            "floor": node.floor_key(hass),
+            "version": node.version_text(hass),
+            "firmware_ok": node.firmware_ok(hass),
+            "available": node.available(hass),
+            "role": node.role(hass),
+            "own_room_sensor": node.has_own_room_sensor(hass),
+            "entities": dict(sorted(node.entities.items())),
+            "warnings": self.node_warnings(node),
+        }
+
+    def overview(self) -> dict[str, Any]:
+        """Hausübersicht für die Lovelace-Karte."""
+        floors = []
+        for key, label in FLOORS.items():
+            coordinator = self.coordinator(key)
+            floors.append(
+                {
+                    "key": key,
+                    "name": label,
+                    "coordinator": coordinator.mac if coordinator else None,
+                    "warnings": self.floor_warnings(key),
+                    "nodes": [self.node_overview(n) for n in self.nodes_on_floor(key)],
+                }
+            )
+        unassigned = [
+            self.node_overview(n)
+            for n in sorted(self.nodes.values(), key=lambda n: n.name)
+            if n.floor_key(self.hass) is None
+        ]
+        return {
+            "floors": floors,
+            "unassigned": unassigned,
+            "last_send": self.last_send.isoformat() if self.last_send else None,
+        }

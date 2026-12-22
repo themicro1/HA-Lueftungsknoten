@@ -1,0 +1,43 @@
+name: Prüfen
+
+on:
+  push:
+  pull_request:
+
+# Das Repository verwendet das Git-Objektformat SHA-256. actions/checkout kann das (noch) nicht, darum ein
+# eigener Checkout-Schritt (öffentliches Repository, kein Token nötig).
+env:
+  CHECKOUT: |
+    git init -q --object-format=sha256 .
+    git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+    git fetch -q --depth 1 origin "$GITHUB_REF"
+    git checkout -q FETCH_HEAD
+
+jobs:
+  hassfest:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout (SHA-256)
+        run: eval "$CHECKOUT"
+      - uses: home-assistant/actions/hassfest@master
+
+  hacs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: hacs/action@main
+        with:
+          category: integration
+          # brands: kein Eintrag in home-assistant/brands (eigene Integration)
+          ignore: brands
+
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout (SHA-256)
+        run: eval "$CHECKOUT"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -r requirements_test.txt
+      - run: ruff check . && ruff format --check .
+      - run: pytest -q

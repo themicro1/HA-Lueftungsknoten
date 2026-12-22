@@ -1,0 +1,15 @@
+{
+  "domain": "lueftungsknoten",
+  "name": "Lüftungsknoten",
+  "after_dependencies": ["esphome", "frontend", "http", "websocket_api"],
+  "codeowners": ["@themicro1"],
+  "config_flow": true,
+  "dependencies": [],
+  "documentation": "https://github.com/themicro1/HA-Lueftungsknoten",
+  "integration_type": "hub",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/themicro1/HA-Lueftungsknoten/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "0.1.0"
+}

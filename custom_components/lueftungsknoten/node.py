@@ -1,0 +1,293 @@
+"""Lüfterknoten erkennen und ihre Entitäten zuordnen.
+
+Ein Knoten ist ein ESPHome-Gerät mit den Entitäten der Komponente ``luefterknoten``. Die Entitäten werden über
+ihre ``unique_id`` (``<MAC>/<Gerät>/<Typ>/<Name>``) bzw. ihren Originalnamen gefunden, nie über die Entity-ID:
+die kann der Nutzer umbenennen.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+import re
+
+from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.core import HomeAssistant, State
+from homeassistant.helpers import (
+    area_registry as ar,
+    device_registry as dr,
+    entity_registry as er,
+)
+
+from .const import (
+    FLOORS,
+    MIN_FIRMWARE,
+    NODE_MANUFACTURER,
+    NODE_MODEL,
+    ROLE_UNCONFIGURED,
+)
+
+ESPHOME_DOMAIN = "esphome"
+
+# Schlüssel -> (ESPHome-Typ, Entitätsname in der Firmware)
+NODE_ENTITIES: dict[str, tuple[str, str]] = {
+    "fan": ("fan", ""),
+    "role": ("text_sensor", "Busrolle"),
+    "configuration": ("text_sensor", "Konfiguration"),
+    "room_logic": ("text_sensor", "Raumlogik"),
+    "inputs": ("text_sensor", "Eingänge"),
+    "sensors": ("text_sensor", "Sensoren"),
+    "state": ("text_sensor", "Zustand"),
+    "hostname": ("text_sensor", "Hostname"),
+    "defrost_reason": ("text_sensor", "Abtaugrund"),
+    "direction_1": ("text_sensor", "Richtung Lüfter 1"),
+    "direction_2": ("text_sensor", "Richtung Lüfter 2"),
+    "floor": ("select", "Stockwerk"),
+    "mode": ("select", "Betriebsart"),
+    "humidity_boost": ("select", "Feuchte-Boost"),
+    "fog_protection": ("select", "Beschlagschutz"),
+    "address": ("number", "Adresse"),
+    "floor_strength": ("number", "Stärke Stockwerk"),
+    "strength": ("sensor", "Lüfterstärke aktuell"),
+    "air_balance": ("sensor", "Luftbilanz Stockwerk"),
+    "participants": ("sensor", "Teilnehmer am Bus"),
+    "phase_duration": ("sensor", "Phasendauer"),
+    "last_phase": ("sensor", "Letzte Phase"),
+    "room_temperature": ("sensor", "Raumtemperatur"),
+    "room_humidity": ("sensor", "Luftfeuchte"),
+    "co2": ("sensor", "CO2"),
+    "dew_point": ("sensor", "Taupunkt"),
+    "window_reserve": ("sensor", "Fenster Taupunktreserve"),
+    "hrv_1": ("sensor", "WRG Lüfter 1 letzte Phase"),
+    "hrv_2": ("sensor", "WRG Lüfter 2 letzte Phase"),
+    "hrv_1_day": ("sensor", "WRG Lüfter 1 Tagesmittel"),
+    "hrv_2_day": ("sensor", "WRG Lüfter 2 Tagesmittel"),
+    "airflow": ("sensor", "Luftstrom"),
+    "thread_signal": ("sensor", "Thread Signal"),
+    "thread_link_quality": ("sensor", "Thread Linkqualität"),
+    "fan_fault": ("binary_sensor", "Lüfterfehler"),
+    "address_conflict": ("binary_sensor", "Adresskonflikt"),
+    "frost": ("binary_sensor", "Frost"),
+    "defrosting": ("binary_sensor", "Abtauen"),
+    "humidity_high": ("binary_sensor", "Feuchte hoch"),
+    "window_fog_risk": ("binary_sensor", "Fenster Beschlaggefahr"),
+    "window_wet": ("binary_sensor", "Fenster nass"),
+    "window_drying": ("binary_sensor", "Fenster trocknen"),
+    "boost": ("switch", "Boost"),
+}
+
+# ESPHome-Typ -> HA-Domäne
+_TYPE_TO_DOMAIN = {"text_sensor": "sensor", "text_info": "text"}
+
+_VERSION_RE = re.compile(r"(\d+)\.(\d+)\.(\d+)")
+
+
+def parse_version(text: str | None) -> tuple[int, int, int] | None:
+    """Firmwareversion aus "Konfiguration" bzw. sw_version lesen ("2.10.0 · Twin · …")."""
+    if not text:
+        return None
+    if (match := _VERSION_RE.search(text)) is None:
+        return None
+    return int(match[1]), int(match[2]), int(match[3])
+
+
+def has_value(state: State | None) -> bool:
+    """Zustand vorhanden und nicht unbekannt/nicht verfügbar."""
+    return state is not None and state.state not in (STATE_UNAVAILABLE, STATE_UNKNOWN, "")
+
+
+@dataclass
+class Node:
+    """Ein Lüfterknoten (ESPHome-Gerät)."""
+
+    device_id: str
+    mac: str
+    name: str
+    esphome_name: str | None
+    area_id: str | None
+    sw_version: str | None
+    entities: dict[str, str] = field(default_factory=dict)
+
+    def entity_id(self, key: str) -> str | None:
+        """Entity-ID der Knoten-Entität ``key`` oder None."""
+        return self.entities.get(key)
+
+    def state(self, hass: HomeAssistant, key: str) -> State | None:
+        """Zustand der Knoten-Entität ``key``."""
+        if (entity_id := self.entities.get(key)) is None:
+            return None
+        return hass.states.get(entity_id)
+
+    def value(self, hass: HomeAssistant, key: str) -> str | None:
+        """Zustand als Text, None wenn unbekannt oder nicht verfügbar."""
+        state = self.state(hass, key)
+        return state.state if has_value(state) else None
+
+    def number(self, hass: HomeAssistant, key: str) -> float | None:
+        """Zustand als Zahl oder None."""
+        try:
+            return float(self.value(hass, key))  # type: ignore[arg-type]
+        except (TypeError, ValueError):
+            return None
+
+    def is_on(self, hass: HomeAssistant, key: str) -> bool:
+        """Binärsensor/Schalter an."""
+        return self.value(hass, key) == "on"
+
+    # ---- abgeleitete Eigenschaften ----
+
+    def available(self, hass: HomeAssistant) -> bool:
+        """Knoten ist mit HA verbunden (Busrolle hat einen Wert)."""
+        return self.value(hass, "role") is not None
+
+    def role(self, hass: HomeAssistant) -> str | None:
+        """Busrolle (Text der Firmware)."""
+        return self.value(hass, "role")
+
+    def floor_key(self, hass: HomeAssistant) -> str | None:
+        """Stockwerk als Schlüssel ("unten"/"oben") oder None."""
+        value = self.value(hass, "floor")
+        for key, label in FLOORS.items():
+            if value == label:
+                return key
+        return None
+
+    def version(self, hass: HomeAssistant) -> tuple[int, int, int] | None:
+        """Firmwareversion (aus "Konfiguration", sonst aus dem Geräteregister)."""
+        return parse_version(self.value(hass, "configuration")) or parse_version(self.sw_version)
+
+    def version_text(self, hass: HomeAssistant) -> str | None:
+        """Firmwareversion als Text."""
+        version = self.version(hass)
+        return ".".join(str(part) for part in version) if version else None
+
+    def has_room_logic(self) -> bool:
+        """Firmware ab 2.10.0 (Entität "Raumlogik" vorhanden)."""
+        return "room_logic" in self.entities
+
+    def firmware_ok(self, hass: HomeAssistant) -> bool:
+        """Firmware kann die API-Aktionen (ab 2.10.0)."""
+        version = self.version(hass)
+        if version is not None and version < MIN_FIRMWARE:
+            return False
+        return self.has_room_logic()
+
+    def service_name(self, action: str) -> str | None:
+        """Dienstname der ESPHome-Aktion (ohne Domäne)."""
+        if not self.esphome_name:
+            return None
+        return f"{self.esphome_name.replace('-', '_')}_{action}"
+
+    def supports(self, hass: HomeAssistant, action: str) -> bool:
+        """Knoten kann ``action`` jetzt empfangen (Firmware ≥ 2.10.0, Dienst registriert)."""
+        if not self.firmware_ok(hass):
+            return False
+        service = self.service_name(action)
+        return service is not None and hass.services.has_service(ESPHOME_DOMAIN, service)
+
+    def has_own_room_sensor(self, hass: HomeAssistant) -> bool:
+        """Knoten misst Raumtemperatur/-feuchte selbst (SHT45/SCD41)."""
+        inputs = self.value(hass, "inputs")
+        if inputs is not None and "Raum " in inputs:
+            return "Raum eigener Sensor" in inputs
+        return "room_humidity" in self.entities
+
+    def unconfigured(self, hass: HomeAssistant) -> bool:
+        """Adresse 0: Knoten bleibt still."""
+        return self.role(hass) == ROLE_UNCONFIGURED
+
+    def short_name(self) -> str:
+        """Knotenbezeichnung ohne MAC-Ende und "Lüftung" (z. B. "D 4")."""
+        name = re.sub(r"\s+[0-9a-f]{6}$", "", self.name)
+        name = re.sub(r"\s+L(ü|ue)ftung$", "", name, flags=re.IGNORECASE)
+        return name or self.name
+
+
+def _is_node_device(device: dr.DeviceEntry, entries: list[er.RegistryEntry]) -> bool:
+    if device.model == NODE_MODEL and device.manufacturer == NODE_MANUFACTURER:
+        return True
+    # Fallback: Gerät mit der Diagnose-Entität "Busrolle" der Komponente luefterknoten
+    return any(_entity_key(entry) == ("text_sensor", "Busrolle") for entry in entries)
+
+
+def _entity_key(entry: er.RegistryEntry) -> tuple[str, str] | None:
+    """(ESPHome-Typ, Name) aus der unique_id ``<MAC>/<Gerät>/<Typ>/<Name>``."""
+    if entry.platform != ESPHOME_DOMAIN:
+        return None
+    parts = entry.unique_id.split("/", 3)
+    if len(parts) == 4 and parts[1] == "0":
+        return parts[2], parts[3]
+    return None
+
+
+def _map_entities(entries: list[er.RegistryEntry]) -> dict[str, str]:
+    by_uid: dict[tuple[str, str], str] = {}
+    by_name: dict[tuple[str, str], str] = {}
+    for entry in entries:
+        if entry.platform != ESPHOME_DOMAIN:
+            continue
+        if (key := _entity_key(entry)) is not None:
+            by_uid[key] = entry.entity_id
+        by_name[(entry.domain, entry.original_name or "")] = entry.entity_id
+    result: dict[str, str] = {}
+    for key, (esp_type, name) in NODE_ENTITIES.items():
+        domain = _TYPE_TO_DOMAIN.get(esp_type, esp_type)
+        entity_id = by_uid.get((esp_type, name)) or by_name.get((domain, name))
+        if entity_id is not None:
+            result[key] = entity_id
+    return result
+
+
+def _esphome_name(hass: HomeAssistant, device: dr.DeviceEntry) -> str | None:
+    """ESPHome-Knotenname (``esphome: name``) aus dem Config-Entry der ESPHome-Integration."""
+    for entry_id in device.config_entries:
+        entry = hass.config_entries.async_get_entry(entry_id)
+        if entry is None or entry.domain != ESPHOME_DOMAIN:
+            continue
+        if name := entry.data.get("device_name"):
+            return str(name)
+        runtime = getattr(entry, "runtime_data", None)
+        info = getattr(runtime, "device_info", None)
+        if info is not None and getattr(info, "name", None):
+            return str(info.name)
+    return None
+
+
+def discover_nodes(hass: HomeAssistant) -> dict[str, Node]:
+    """Alle Lüfterknoten aus Geräte- und Entitätsregister, Schlüssel = MAC (klein, mit ':')."""
+    dev_reg = dr.async_get(hass)
+    ent_reg = er.async_get(hass)
+    nodes: dict[str, Node] = {}
+    for device in dev_reg.devices.values():
+        if device.disabled:
+            continue
+        mac = next(
+            (value.lower() for conn, value in device.connections if conn == dr.CONNECTION_NETWORK_MAC),
+            None,
+        )
+        if mac is None:
+            continue
+        entries = er.async_entries_for_device(ent_reg, device.id, include_disabled_entities=True)
+        if not _is_node_device(device, entries):
+            continue
+        entities = _map_entities([e for e in entries if e.disabled_by is None])
+        node = Node(
+            device_id=device.id,
+            mac=mac,
+            name=device.name_by_user or device.name or mac,
+            esphome_name=_esphome_name(hass, device),
+            area_id=device.area_id,
+            sw_version=device.sw_version,
+            entities=entities,
+        )
+        if node.esphome_name is None and (hostname := node.value(hass, "hostname")):
+            node.esphome_name = hostname
+        nodes[mac] = node
+    return nodes
+
+
+def area_name(hass: HomeAssistant, area_id: str | None) -> str | None:
+    """Name des Bereichs (nur für die Auswahl im Options-Flow)."""
+    if area_id is None:
+        return None
+    area = ar.async_get(hass).async_get_area(area_id)
+    return area.name if area else None

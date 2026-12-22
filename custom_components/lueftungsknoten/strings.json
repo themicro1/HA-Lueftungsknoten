@@ -1,0 +1,92 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Ventilation nodes",
+        "description": "Ventilation nodes found: {count}. The integration sends the outdoor air values to the coordinator of each bus, which passes them on to all nodes on its floor. Set room values and presence per node afterwards under “Configure”.",
+        "data": {
+          "outdoor_temperature": "Outdoor temperature",
+          "outdoor_humidity": "Outdoor humidity"
+        },
+        "data_description": {
+          "outdoor_temperature": "Sensor with the outdoor temperature (e.g. weather station). Empty = unknown.",
+          "outdoor_humidity": "Outdoor relative humidity, for the outdoor dew point. Empty = unknown."
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "The integration is already set up.",
+      "single_instance_allowed": "The integration is already set up."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Ventilation nodes",
+        "menu_options": {
+          "outdoor": "Outdoor air",
+          "node": "Configure a node",
+          "save": "Save and close"
+        }
+      },
+      "outdoor": {
+        "title": "Outdoor air",
+        "data": {
+          "outdoor_temperature": "Outdoor temperature",
+          "outdoor_humidity": "Outdoor humidity"
+        }
+      },
+      "node": {
+        "title": "Select node",
+        "description": "Nodes below firmware 2.10.0 are listed but only receive values after the update.",
+        "data": { "node": "Node" }
+      },
+      "node_settings": {
+        "title": "{node}",
+        "description": "Firmware {firmware}. This node has no room sensor of its own: pick temperature and humidity from the same device (e.g. a room thermostat). Presence: any selected entity on = someone present.",
+        "data": {
+          "room_temperature": "Room temperature",
+          "room_humidity": "Room humidity",
+          "presence": "Presence"
+        },
+        "data_description": {
+          "presence": "Lights, motion/presence sensors, persons, zones … Empty = do not send (the node then assumes someone is present)."
+        }
+      },
+      "node_presence": {
+        "title": "{node}",
+        "description": "Firmware {firmware}. This node measures room temperature and humidity itself. Presence: any selected entity on = someone present.",
+        "data": { "presence": "Presence" },
+        "data_description": {
+          "presence": "Lights, motion/presence sensors, persons, zones … Empty = do not send (the node then assumes someone is present)."
+        }
+      }
+    },
+    "error": {
+      "pair_incomplete": "Select room temperature and room humidity together.",
+      "different_devices": "Room temperature and room humidity must come from the same device."
+    },
+    "abort": {
+      "no_nodes": "No ventilation nodes found (ESPHome devices with the luefterknoten component)."
+    }
+  },
+  "device": {
+    "house": { "name": "Ventilation" },
+    "floor": { "name": "Ventilation {floor}" }
+  },
+  "entity": {
+    "sensor": {
+      "nodes_online": { "name": "Nodes connected" },
+      "last_send": { "name": "Last send" },
+      "coordinator": { "name": "Coordinator" },
+      "air_balance": { "name": "Air balance" },
+      "participants": { "name": "Participants" },
+      "floor_strength": { "name": "Strength" }
+    },
+    "binary_sensor": {
+      "warning": { "name": "Warning" },
+      "address_conflict": { "name": "Address conflict" },
+      "bus_problem": { "name": "Bus problem" }
+    }
+  }
+}
