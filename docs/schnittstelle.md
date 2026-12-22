@@ -43,6 +43,9 @@ Config-Entry der ESPHome-Integration.
 - Ob ein Knoten eigene Raumwerte hat, zeigt die Diagnose „Eingänge“ („Raum eigener Sensor“, bei Ausfall ab
   2.10.2 „Raum HA (eigener Sensor ausgefallen)“) bzw. „Sensoren“.
 - Entitäten am Gerät des Knotens sind keine Quelle für seine Raumwerte.
+- Reicht die Quelle nur den Messwert des Knotens weiter (z. B. ein Thermostat, das dessen Feuchte übernimmt), gehen
+  beide Raumwerte als unbekannt raus. Erkannt wird das am ungerundet gleichen Wert; gerundet weitergereichte Werte
+  fallen nicht auf. Dann eine andere Quelle wählen.
 - „Eingänge“ zeigt nach dem Senden die Herkunft (HA / Bus / eigener Sensor) – zur Kontrolle.
 
 ## Wichtige Entitäten für die Anzeige

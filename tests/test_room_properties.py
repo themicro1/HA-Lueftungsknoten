@@ -140,6 +140,30 @@ async def test_climate_of_the_node_itself_is_no_source(hass: HomeAssistant, fake
     assert calls_of(node, "raumwerte") == []
 
 
+async def test_thermostat_passing_on_own_value_is_no_source(hass: HomeAssistant, fake_api: FakeApi) -> None:
+    """Reicht ein fremdes Thermostat den Messwert des Knotens weiter, gehen beide Werte als unbekannt raus."""
+    area = ar.async_get(hass).async_create("Raum A").id
+    node = add_node(hass, "x-1-lueftung-aa0001", "AA:00:00:00:00:01", area_id=area, room_sensor=True)
+    fake_api.add("climate", area, climate_entity="climate.group_a")
+    hass.states.async_set("climate.group_a", "auto", {"current_temperature": 22.1, "current_humidity": 46})
+    entry = await setup_integration(hass)
+    own = entry.runtime_data.nodes["aa:00:00:00:00:01"].entity_id("room_humidity")
+
+    hass.states.async_set(own, "54.8625183105469")
+    passed_on = {"current_temperature": 22.1, "current_humidity": 54.8625183105469}
+    hass.states.async_set("climate.group_a", "auto", passed_on)
+    node.calls.clear()
+    await entry.runtime_data.async_send(force=True)
+    assert calls_of(node, "raumwerte") == [{"temperatur": -999.0, "feuchte": -999.0}]
+
+    # Gleiche gerundete Werte zweier Sensoren sind Zufall
+    hass.states.async_set(own, "46.0")
+    hass.states.async_set("climate.group_a", "auto", {"current_temperature": 22.1, "current_humidity": 46})
+    node.calls.clear()
+    await entry.runtime_data.async_send(force=True)
+    assert calls_of(node, "raumwerte") == [{"temperatur": 22.1, "feuchte": 46.0}]
+
+
 async def test_own_choice_beats_room_properties(hass: HomeAssistant, fake_api: FakeApi) -> None:
     """Eine Auswahl im Options-Flow gilt vor Raumeigenschaften."""
     area = ar.async_get(hass).async_create("Raum A").id
