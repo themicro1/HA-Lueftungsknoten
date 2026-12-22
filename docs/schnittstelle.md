@@ -9,7 +9,7 @@ Stand Firmware 2.10.0.
   (Text beginnt mit der Firmwareversion, z. B. `2.10.0 · Twin · Spannung 7,5–15,2 V · …`), „Busrolle“, „Gerät“.
 - Firmware ≥ 2.10.0 (hat die API-Aktionen): Entität „Raumlogik“ vorhanden, Version in „Konfiguration“ ≥ 2.10.0.
 - Gerätetyp (Single/Twin) und Sensorausstattung stehen in „Konfiguration“ bzw. „Sensoren“.
-- Stockwerk („Stockwerk“, Unten/Oben) und Adresse („Adresse“, 1–14, 0 = nicht eingerichtet) sind Konfigurations-
+- Stockwerk („Stockwerk“, in 2.10.0 Unten/Oben; die Integration übernimmt jeden Wert) und Adresse („Adresse“, 1–14, 0 = nicht eingerichtet) sind Konfigurations-
   Entitäten des Knotens.
 
 ## Busrolle

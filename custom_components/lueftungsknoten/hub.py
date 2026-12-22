@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 import logging
@@ -36,7 +37,6 @@ from .const import (
     CONF_ROOM_HUMIDITY,
     CONF_ROOM_TEMPERATURE,
     COORDINATOR_ROLES,
-    FLOORS,
     HUMIDITY_DELTA,
     INFO_WARNINGS,
     PRESENCE_ACTIVE_STATES,
@@ -166,6 +166,7 @@ class LueftungsHub:
         self.sent: dict[str, dict[str, SentValue]] = {}
         self.last_send: datetime | None = None
         self._listeners: list[CALLBACK_TYPE] = []
+        self._known_floors: list[set[str]] = []  # je Plattform: Stockwerke mit angelegten Entitäten
         self._unsubs: list[CALLBACK_TYPE] = []
         self._state_unsub: CALLBACK_TYPE | None = None
         self._started_unsub: CALLBACK_TYPE | None = None
@@ -505,6 +506,47 @@ class LueftungsHub:
 
     # ------------------------------------------------------------------ Anzeige
 
+    def floors(self) -> dict[str, str]:
+        """Stockwerke, auf denen gerade Knoten arbeiten: Schlüssel -> Name, Reihenfolge der Firmware."""
+        found: dict[str, tuple[int, str]] = {}
+        for node in self.nodes.values():
+            key = node.floor_key(self.hass)
+            label = node.floor_label(self.hass)
+            if key is None or label is None:
+                continue
+            candidate = (node.floor_order(self.hass), label)
+            found[key] = min(found.get(key, candidate), candidate)
+        return {key: label for key, (_, label) in sorted(found.items(), key=lambda item: item[1])}
+
+    @callback
+    def async_track_floors(self, add: Callable[[dict[str, str]], None]) -> CALLBACK_TYPE:
+        """``add`` mit den vorhandenen Stockwerken aufrufen, später mit jedem neu hinzugekommenen."""
+        known: set[str] = set()
+
+        @callback
+        def check() -> None:
+            new = {key: label for key, label in self.floors().items() if key not in known}
+            if new:
+                known.update(new)
+                add(new)
+
+        self._known_floors.append(known)
+        remove_listener = self.async_add_listener(check)
+
+        @callback
+        def stop() -> None:
+            remove_listener()
+            self._known_floors[:] = [entry for entry in self._known_floors if entry is not known]
+
+        check()
+        return stop
+
+    @callback
+    def forget_floor(self, floor: str) -> None:
+        """Gerät des Stockwerks wurde gelöscht: bei Bedarf wieder neu anlegen."""
+        for known in self._known_floors:
+            known.discard(floor)
+
     def nodes_on_floor(self, floor: str) -> list[Node]:
         """Knoten eines Stockwerks, nach Name sortiert."""
         return sorted(
@@ -567,7 +609,7 @@ class LueftungsHub:
     def all_warnings(self) -> list[dict[str, str]]:
         """Alle Warnungen im Haus: [{"knoten"|"stockwerk": …, "warnung": code}]."""
         result: list[dict[str, str]] = []
-        for floor, label in FLOORS.items():
+        for floor, label in self.floors().items():
             result.extend({"stockwerk": label, "warnung": w} for w in self.floor_warnings(floor))
         for node in sorted(self.nodes.values(), key=lambda n: n.name):
             result.extend({"knoten": node.name, "warnung": w} for w in self.node_warnings(node))
@@ -600,7 +642,7 @@ class LueftungsHub:
     def overview(self) -> dict[str, Any]:
         """Hausübersicht für die Lovelace-Karte."""
         floors = []
-        for key, label in FLOORS.items():
+        for key, label in self.floors().items():
             coordinator = self.coordinator(key)
             floors.append(
                 {

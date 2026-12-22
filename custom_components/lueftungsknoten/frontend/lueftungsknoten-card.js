@@ -5,7 +5,7 @@
  * aus hass.states. Keine Abhängigkeiten, kein Build-Schritt.
  */
 
-const CARD_VERSION = "0.1.0";
+const CARD_VERSION = "0.3.0";
 
 const TEXT = {
   de: {
@@ -25,7 +25,6 @@ const TEXT = {
     frost: "Frost",
     offline: "nicht verbunden",
     phase: "Phase",
-    floor: { unten: "Unten", oben: "Oben" },
     warnings: {
       offline: "nicht verbunden",
       firmware_old: "Firmware < 2.10.0",
@@ -55,6 +54,7 @@ const TEXT = {
     frost: "Frost",
     offline: "not connected",
     phase: "Phase",
+    // Nur Übersetzung bekannter Namen; alle anderen Stockwerke erscheinen, wie der Knoten sie meldet
     floor: { unten: "Lower floor", oben: "Upper floor" },
     warnings: {
       offline: "not connected",
@@ -91,7 +91,7 @@ class LueftungsknotenCard extends HTMLElement {
   setConfig(config) {
     this._config = {
       title: undefined,
-      floors: undefined, // z. B. ["oben"]
+      floors: undefined, // Namen oder Schlüssel, z. B. ["Oben"]; ohne Angabe alle
       show_room: true,
       show_hrv: true,
       ...config,
@@ -273,7 +273,7 @@ class LueftungsknotenCard extends HTMLElement {
     return `
       <div class="floor">
         <div class="floor-head">
-          <span class="floor-name">${esc(t.floor[floor.key] || floor.name)}</span>
+          <span class="floor-name">${esc(t.floor?.[floor.key] || floor.name)}</span>
           <span class="floor-info">${info.join('<span class="sep">·</span>')}</span>
           ${warn}
         </div>
@@ -292,7 +292,7 @@ class LueftungsknotenCard extends HTMLElement {
     } else {
       const wanted = this._config.floors;
       const floors = this._overview.floors.filter(
-        (f) => (wanted ? wanted.includes(f.key) : f.nodes.length > 0),
+        (f) => (!wanted || wanted.includes(f.key) || wanted.includes(f.name)),
       );
       body = floors.map((f) => this._floorBlock(f, t)).join("");
       if (!wanted && this._overview.unassigned?.length) {

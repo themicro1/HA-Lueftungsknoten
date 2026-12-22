@@ -13,10 +13,9 @@ from homeassistant.components.sensor import (
     SensorStateClass,
 )
 from homeassistant.const import PERCENTAGE, EntityCategory
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import FLOORS
 from .entity import LueftungsEntity
 from .hub import LueftungsHub
 
@@ -64,10 +63,17 @@ async def async_setup_entry(
 ) -> None:
     """Sensoren anlegen."""
     hub = entry.runtime_data
-    entities: list[SensorEntity] = [NodesSensor(hub), LastSendSensor(hub)]
-    for floor in FLOORS:
-        entities.extend(FloorSensor(hub, floor, description) for description in FLOOR_SENSORS)
-    async_add_entities(entities)
+    async_add_entities([NodesSensor(hub), LastSendSensor(hub)])
+
+    @callback
+    def add_floors(floors: dict[str, str]) -> None:
+        async_add_entities(
+            FloorSensor(hub, floor, name, description)
+            for floor, name in floors.items()
+            for description in FLOOR_SENSORS
+        )
+
+    entry.async_on_unload(hub.async_track_floors(add_floors))
 
 
 class NodesSensor(LueftungsEntity, SensorEntity):
@@ -125,9 +131,11 @@ class FloorSensor(LueftungsEntity, SensorEntity):
 
     entity_description: FloorSensorDescription
 
-    def __init__(self, hub: LueftungsHub, floor: str, description: FloorSensorDescription) -> None:
+    def __init__(
+        self, hub: LueftungsHub, floor: str, floor_name: str, description: FloorSensorDescription
+    ) -> None:
         """Sensor am Gerät des Stockwerks."""
-        super().__init__(hub, description.key, floor)
+        super().__init__(hub, description.key, floor, floor_name)
         self.entity_description = description
         assert self.floor is not None
         self._floor: str = self.floor
