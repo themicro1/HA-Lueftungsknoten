@@ -6,7 +6,7 @@ from datetime import timedelta
 from typing import Final
 
 DOMAIN: Final = "lueftungsknoten"
-VERSION: Final = "0.7.1"
+VERSION: Final = "0.7.2"
 
 # Optionen
 CONF_OUTDOOR_TEMPERATURE: Final = "outdoor_temperature"

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from typing import Any
 
 from homeassistant.components.sensor import SensorDeviceClass
@@ -140,7 +141,7 @@ def suggest_presence(hass: HomeAssistant, node: Node) -> list[str]:
     return sorted(sensors) or sorted(lights)
 
 
-MENU = ["outdoor", "node", "setup", "zones", "save"]
+MENU = ["outdoor", "node", "setup", "zones", "done"]
 SETUP_MENU = ["identity", "calibration", "humidity", "window", "identify", "restart", "back"]
 MAX_ADDRESS = 14
 _TYPES = {"single": TYPE_SINGLE, "twin": TYPE_TWIN}
@@ -229,12 +230,20 @@ class LueftungsOptionsFlow(OptionsFlow):
     def _show_menu(self) -> ConfigFlowResult:
         return self.async_show_menu(step_id="init", menu_options=MENU)
 
+    def _save_options(self) -> ConfigFlowResult:
+        """Optionen sofort speichern (die Integration lädt neu) und zurück ins Menü.
+
+        Kopie, weil die Arbeitskopie sonst Teil des Entrys wäre und die nächste Änderung nicht auffiele.
+        """
+        self.hass.config_entries.async_update_entry(self.config_entry, options=deepcopy(self.options))
+        return self._show_menu()
+
     async def async_step_outdoor(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Quelle der Außenluft."""
         if user_input is not None:
             self.options[CONF_OUTDOOR_TEMPERATURE] = user_input.get(CONF_OUTDOOR_TEMPERATURE)
             self.options[CONF_OUTDOOR_HUMIDITY] = user_input.get(CONF_OUTDOOR_HUMIDITY)
-            return self._show_menu()
+            return self._save_options()
         return self.async_show_form(step_id="outdoor", data_schema=_outdoor_schema(self.options))
 
     async def async_step_node(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
@@ -286,7 +295,7 @@ class LueftungsOptionsFlow(OptionsFlow):
                     settings[CONF_ROOM_TEMPERATURE] = temperature
                     settings[CONF_ROOM_HUMIDITY] = humidity
                 self.options[CONF_NODES][self._mac] = settings
-                return self._show_menu()
+                return self._save_options()
             current = user_input
 
         if current is None:
@@ -617,6 +626,6 @@ class LueftungsOptionsFlow(OptionsFlow):
         """Beschlagschutz."""
         return await self._async_settings_form("window", user_input)
 
-    async def async_step_save(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Speichern."""
+    async def async_step_done(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Schließen; gespeichert ist schon alles."""
         return self.async_create_entry(data=self.options)

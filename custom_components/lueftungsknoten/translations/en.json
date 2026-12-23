@@ -23,12 +23,13 @@
     "step": {
       "init": {
         "title": "Ventilation nodes",
+        "description": "Each page takes effect as soon as you press “Save”. You can close this window at any time afterwards.",
         "menu_options": {
           "outdoor": "Outdoor air",
           "node": "Configure a node",
           "setup": "Set up a node",
           "zones": "Rename zones",
-          "save": "Save and close"
+          "done": "Done"
         }
       },
       "outdoor": {
@@ -36,14 +37,16 @@
         "data": {
           "outdoor_temperature": "Outdoor temperature",
           "outdoor_humidity": "Outdoor humidity"
-        }
+        },
+        "submit": "Save"
       },
       "node": {
         "title": "Select node",
         "description": "Nodes below firmware 2.10.0 are listed but only receive values after the update.",
         "data": {
           "node": "Node"
-        }
+        },
+        "submit": "Next"
       },
       "node_settings": {
         "title": "{node}",
@@ -55,7 +58,8 @@
         },
         "data_description": {
           "presence": "Lights, motion/presence sensors, persons, zones … Empty = do not send (the node then assumes someone is present)."
-        }
+        },
+        "submit": "Save"
       },
       "node_own_sensor": {
         "title": "{node}",
@@ -67,17 +71,20 @@
         },
         "data_description": {
           "presence": "Lights, motion/presence sensors, persons, zones … Empty = do not send (the node then assumes someone is present)."
-        }
+        },
+        "submit": "Save"
       },
       "setup": {
         "title": "Set up a node",
         "description": "Nodes with firmware 2.12.0 or later that are connected. Changes are stored in the node immediately and also apply without Home Assistant.",
         "data": {
           "node": "Node"
-        }
+        },
+        "submit": "Next"
       },
       "setup_menu": {
         "title": "{node}",
+        "description": "Each page takes effect as soon as you press “Save”. You can close this window at any time afterwards.",
         "menu_options": {
           "identity": "Name, zone, address, type and sensors",
           "calibration": "Sensor calibration, fan direction, defrosting",
@@ -105,7 +112,8 @@
           "name": "For example “D 4”. The device in Home Assistant gets the same name; entity IDs stay.",
           "zone": "Nodes on the same bus. Pick an existing zone or type a new name to create one. The floor comes from the area of the device in Home Assistant.",
           "address": "1 to 14, unique in the whole house."
-        }
+        },
+        "submit": "Save"
       },
       "calibration": {
         "title": "{node}",
@@ -119,7 +127,8 @@
           "swap_2": "Swap direction of fan 2",
           "defrost": "Defrost in freezing weather",
           "defrost_by_flow": "Defrost by airflow instead of a fixed interval"
-        }
+        },
+        "submit": "Save"
       },
       "humidity": {
         "title": "{node}",
@@ -135,7 +144,8 @@
           "long_phases_from": "Long phases from humidity",
           "dry_strength": "Strength “Entfeuchten” (dehumidify)",
           "turbo_strength": "Strength “Turbo entfeuchten” (turbo dehumidify)"
-        }
+        },
+        "submit": "Save"
       },
       "window": {
         "title": "{node}",
@@ -149,7 +159,8 @@
           "fog_strength": "Strength against fog",
           "wet_strength": "Strength with wet window",
           "drying_max": "Dry window for at most"
-        }
+        },
+        "submit": "Save"
       },
       "zones": {
         "title": "Rename zone",
@@ -157,7 +168,8 @@
         "data": {
           "zone": "Zone",
           "zone_name": "New name"
-        }
+        },
+        "submit": "Save"
       }
     },
     "error": {

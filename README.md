@@ -4,7 +4,7 @@ Home-Assistant-Integration (Custom Component, HACS) für die
 [Lüftungsknoten](https://github.com/themicro1/Lueftungsknoten) – ESPHome-Knoten (ESP32-C6, Thread, RS-485), die
 dezentrale inVENTer-Lüfter mit Wärmerückgewinnung steuern.
 
-> **Status: 0.7.1 (Knoten einrichten).** Senden und Entitäten laufen mit einem echten Knoten. Karten, Abruf und
+> **Status: 0.7.2 (Knoten einrichten).** Senden und Entitäten laufen mit einem echten Knoten. Karten, Abruf und
 > Einrichtung sind mit nachgebildeten Werten geprüft, noch nicht mit einem Knoten ab Firmware 2.11.0.
 > Bis zum Umstieg übernimmt eine Automation die Aufgabe: [`beispiele/uebergang-automation.yaml`](beispiele/uebergang-automation.yaml).
 
@@ -43,7 +43,9 @@ eigene Verbindung zu den Knoten.
 | Knoten einstellen | Knoten wählen, dann **Raumwerte** (Temperatur und Feuchte vom selben Gerät, z. B. Raumthermostat, nicht vom Knoten selbst; bei eigenem Raumsensor als Ersatz) und **Anwesenheit** (Lichter, Bewegungs-/Präsenzmelder, Personen, Zonen …). Vorschlag aus dem Bereich des Knotens. |
 | Knoten einrichten | ab Firmware 2.12.0, siehe [unten](#knoten-einrichten) |
 | Zonen umbenennen | ab Firmware 2.12.0, siehe [unten](#zonen-und-stockwerke) |
-| Speichern und schließen | übernimmt alle Änderungen |
+| Fertig | schließt das Fenster |
+
+Jede Seite wird mit „Speichern“ sofort übernommen; das Fenster darf danach jederzeit geschlossen werden.
 
 Knoten erkennt die Integration selbst: ESPHome-Geräte mit Hersteller `eigenbau`, Modell `luefterknoten`
 (`esphome: project`), ersatzweise mit der Entität „Busrolle“. Entitäten werden über ihre `unique_id` gefunden;

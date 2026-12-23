@@ -85,8 +85,8 @@ async def test_options_node_with_suggestion(hass: HomeAssistant) -> None:
         result["flow_id"], {CONF_ROOM_TEMPERATURE: temp, CONF_ROOM_HUMIDITY: hum, CONF_PRESENCE: [light]}
     )
     assert result["type"] is FlowResultType.MENU
-    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "save"})
-    assert result["type"] is FlowResultType.CREATE_ENTRY
+    # sofort gespeichert, auch wenn das Fenster jetzt geschlossen wird
+    hass.config_entries.options.async_abort(result["flow_id"])
     await hass.async_block_till_done()
     assert entry.options[CONF_NODES][MAC_A] == {
         CONF_PRESENCE: [light],
@@ -118,6 +118,29 @@ async def test_options_node_with_own_sensor(hass: HomeAssistant) -> None:
         result["flow_id"], {CONF_ROOM_TEMPERATURE: temp, CONF_ROOM_HUMIDITY: hum}
     )
     assert result["type"] is FlowResultType.MENU
-    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "save"})
     await hass.async_block_till_done()
     assert entry.options[CONF_NODES][MAC_A][CONF_ROOM_TEMPERATURE] == temp
+
+
+async def test_every_page_saves(hass: HomeAssistant) -> None:
+    """Mehrere Seiten in einem Dialog: jede wirkt sofort, die Integration läuft danach weiter."""
+    add_node(hass, "x-1-lueftung-000001", MAC_A)
+    entry = await setup_integration(hass)
+    flow = hass.config_entries.options
+    result = await flow.async_init(entry.entry_id)
+    for presence in (["light.a"], ["light.b"]):
+        result = await flow.async_configure(result["flow_id"], {"next_step_id": "node"})
+        result = await flow.async_configure(result["flow_id"], {"node": MAC_A})
+        result = await flow.async_configure(result["flow_id"], {CONF_PRESENCE: presence})
+        await hass.async_block_till_done()
+        assert entry.options[CONF_NODES][MAC_A][CONF_PRESENCE] == presence
+        assert entry.runtime_data.entry.options[CONF_NODES][MAC_A][CONF_PRESENCE] == presence
+        assert entry.runtime_data._presence_map == {presence[0]: {MAC_A}}
+    result = await flow.async_configure(result["flow_id"], {"next_step_id": "outdoor"})
+    result = await flow.async_configure(result["flow_id"], {CONF_OUTDOOR_TEMPERATURE: "sensor.neu"})
+    await hass.async_block_till_done()
+    assert entry.options[CONF_OUTDOOR_TEMPERATURE] == "sensor.neu"
+    saved = dict(entry.options)
+    result = await flow.async_configure(result["flow_id"], {"next_step_id": "done"})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert dict(entry.options) == saved
