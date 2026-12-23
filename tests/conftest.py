@@ -75,7 +75,7 @@ def add_node(
     mac: str,
     *,
     role: str = "Koordinator",
-    floor: str = "Unten",
+    zone: str = "Unten",
     version: str = "2.10.0",
     room_sensor: bool = False,
     area_id: str | None = None,
@@ -121,7 +121,7 @@ def add_node(
         if name == "Busrolle":
             value = role
         elif name == "Stockwerk":
-            value = floor
+            value = zone
         elif name == "Hostname":
             value = esphome_name
         elif name == "Konfiguration":

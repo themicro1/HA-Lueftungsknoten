@@ -36,9 +36,9 @@ def build_overview(hass: HomeAssistant) -> dict[str, Any] | None:
     data = hub.overview()
     own = _own_entities(hass, hub.entry.entry_id)
     data["entities"] = {"warning": own.get("house_warning"), "nodes_online": own.get("house_nodes_online")}
-    for floor in data["floors"]:
-        floor["entities"] = {
-            key: own.get(f"{floor['key']}_{key}")
+    for zone in data["zones"]:
+        zone["entities"] = {
+            key: own.get(f"{zone['key']}_{key}")
             for key in ("coordinator", "air_balance", "participants", "floor_strength", "bus_problem")
         }
     return data

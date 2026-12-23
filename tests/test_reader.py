@@ -92,7 +92,7 @@ async def test_live_admin_only(hass: HomeAssistant, hass_ws_client, hass_read_on
     client = await hass_ws_client(hass)
     await client.send_json_auto_id({"type": "lueftungsknoten/overview"})
     overview = (await client.receive_json())["result"]
-    assert overview["floors"][0]["nodes"][0]["live"] is True
+    assert overview["zones"][0]["nodes"][0]["live"] is True
     assert not buffer.calls  # die Übersicht allein liest nichts
 
     await client.send_json_auto_id({"type": "lueftungsknoten/live", "mac": MAC_A})
@@ -125,7 +125,7 @@ async def test_old_firmware(hass: HomeAssistant, hass_ws_client) -> None:
     entry = await setup_integration(hass)
     client = await hass_ws_client(hass)
     await client.send_json_auto_id({"type": "lueftungsknoten/overview"})
-    assert (await client.receive_json())["result"]["floors"][0]["nodes"][0]["live"] is False
+    assert (await client.receive_json())["result"]["zones"][0]["nodes"][0]["live"] is False
     await client.send_json_auto_id({"type": "lueftungsknoten/live", "mac": MAC_A})
     assert (await client.receive_json())["error"]["code"] == "read_failed"
     result = await async_get_config_entry_diagnostics(hass, entry)

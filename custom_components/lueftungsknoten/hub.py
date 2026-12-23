@@ -16,7 +16,12 @@ from homeassistant.const import (
 )
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.helpers import (
+    area_registry as ar,
+    device_registry as dr,
+    entity_registry as er,
+    floor_registry as fr,
+)
 from homeassistant.helpers.debounce import Debouncer
 from homeassistant.helpers.event import (
     async_track_state_change_event,
@@ -26,6 +31,7 @@ from homeassistant.util import dt as dt_util
 import voluptuous as vol
 
 from .const import (
+    ACTION_CONFIG,
     ACTION_DIAGNOSE,
     ACTION_OUTDOOR,
     ACTION_PRESENCE,
@@ -58,7 +64,8 @@ from .const import (
     WARN_THREAD_WEAK,
     WARN_UNCONFIGURED,
 )
-from .node import ESPHOME_DOMAIN, Node, discover_nodes, has_value
+from .node import ESPHOME_DOMAIN, Node, discover_nodes, floor_overview, has_value
+from .node_config import ConfigError, async_read_config
 from .reader import DiagnoseReader
 from .room_properties import RoomPropertiesLink
 
@@ -66,10 +73,10 @@ _LOGGER = logging.getLogger(__name__)
 
 SERVICE_TIMEOUT = 10.0  # s je Aufruf; ein hängender Knoten hält die anderen nicht auf
 
-# Knoten-Entitäten, deren Änderung die Anzeige (Stockwerk/Haus) betrifft
+# Knoten-Entitäten, deren Änderung die Anzeige (Zone/Haus) betrifft
 _WATCHED_NODE_KEYS = (
     "role",
-    "floor",
+    "zone",
     "configuration",
     "inputs",
     "air_balance",
@@ -184,7 +191,7 @@ class LueftungsHub:
         self.sent: dict[str, dict[str, SentValue]] = {}
         self.last_send: datetime | None = None
         self._listeners: list[CALLBACK_TYPE] = []
-        self._known_floors: list[set[str]] = []  # je Plattform: Stockwerke mit angelegten Entitäten
+        self._known_zones: list[set[str]] = []  # je Plattform: Zonen mit angelegten Entitäten
         self._unsubs: list[CALLBACK_TYPE] = []
         self._state_unsub: CALLBACK_TYPE | None = None
         self._started_unsub: CALLBACK_TYPE | None = None
@@ -193,6 +200,8 @@ class LueftungsHub:
         self._role_map: dict[str, str] = {}
         self._lock = asyncio.Lock()
         self.reader = DiagnoseReader(hass)
+        self._settings: dict[str, dict[str, Any]] = {}  # je MAC, zuletzt gelesen
+        self._stale_settings: set[str] = set()
         self.room_properties = RoomPropertiesLink(hass, lambda: self.nodes, self._on_rooms_changed)
         self._force_nodes: set[str] = set()
         self._presence_nodes: set[str] = set()
@@ -236,6 +245,9 @@ class LueftungsHub:
     async def async_setup(self) -> None:
         """Knoten finden, Ereignisse abonnieren, Senden einplanen."""
         self.nodes = discover_nodes(self.hass)
+        self.hass.async_create_background_task(
+            self._async_initial_settings(), "lueftungsknoten_settings", eager_start=False
+        )
         await self.room_properties.async_start()
         self._subscribe_states()
         self._unsubs.append(async_track_time_interval(self.hass, self._async_periodic, SEND_INTERVAL))
@@ -245,6 +257,8 @@ class LueftungsHub:
         self._unsubs.append(
             self.hass.bus.async_listen(er.EVENT_ENTITY_REGISTRY_UPDATED, self._on_registry_event)
         )
+        for registry_event in (ar.EVENT_AREA_REGISTRY_UPDATED, fr.EVENT_FLOOR_REGISTRY_UPDATED):
+            self._unsubs.append(self.hass.bus.async_listen(registry_event, self._on_registry_event))
         self._unsubs.append(self.hass.bus.async_listen(EVENT_SERVICE_REGISTERED, self._on_service_registered))
         if self.hass.is_running:
             self.hass.async_create_background_task(self.async_send(force=True), "lueftungsknoten_send")
@@ -305,10 +319,12 @@ class LueftungsHub:
         service = str(event.data.get("service", ""))
         for node in self.nodes.values():
             if service in {
-                node.service_name(a) for a in (ACTION_OUTDOOR, ACTION_ROOM, ACTION_PRESENCE, ACTION_DIAGNOSE)
+                node.service_name(a)
+                for a in (ACTION_OUTDOOR, ACTION_ROOM, ACTION_PRESENCE, ACTION_DIAGNOSE, ACTION_CONFIG)
             }:
                 # Knoten gerade (neu) verbunden, z. B. nach OTA auf 2.10.0
                 self._force_nodes.add(node.mac)
+                self._stale_settings.add(node.mac)  # neu lesen
                 self._rediscover_debouncer.async_schedule_call()
 
     @callback
@@ -320,6 +336,7 @@ class LueftungsHub:
 
     async def _async_rediscover(self) -> None:
         self.nodes = discover_nodes(self.hass)
+        await self.async_refresh_settings()
         self.room_properties.nodes_changed()
         self._subscribe_states()
         self._notify()
@@ -327,6 +344,43 @@ class LueftungsHub:
             forced = set(self._force_nodes)
             self._force_nodes.clear()
             await self.async_send(only=forced, force=True)
+
+    async def _async_initial_settings(self) -> None:
+        await self.async_refresh_settings()
+        self._notify()
+
+    async def async_refresh_settings(self) -> None:
+        """Einstellungen der Knoten ab Firmware 2.12.0 lesen, soweit noch nicht bekannt."""
+        for mac, node in self.nodes.items():
+            node.settings = self._settings.get(mac)
+        missing = [
+            node
+            for mac, node in self.nodes.items()
+            if (node.settings is None or mac in self._stale_settings)
+            and node.supports(self.hass, ACTION_CONFIG)
+        ]
+        results = await asyncio.gather(
+            *(async_read_config(self.hass, node) for node in missing), return_exceptions=True
+        )
+        for node, result in zip(missing, results, strict=True):
+            if isinstance(result, ConfigError):
+                _LOGGER.debug("Einstellungen nicht gelesen: %s", result)
+            elif isinstance(result, BaseException):
+                raise result
+            else:
+                self.async_settings_read(node, result["werte"])
+
+    @callback
+    def async_settings_read(self, node: Node, settings: dict[str, Any]) -> None:
+        """Einstellungen merken; ein Gerät ohne eigenen Namen in HA heißt wie im Knoten gespeichert."""
+        self._settings[node.mac] = settings
+        self._stale_settings.discard(node.mac)
+        node.settings = settings
+        dev_reg = dr.async_get(self.hass)
+        device = dev_reg.async_get(node.device_id)
+        if (name := settings.get("name")) and device is not None and device.name_by_user is None:
+            dev_reg.async_update_device(device.id, name_by_user=name)
+            node.name = name
 
     @callback
     def _subscribe_states(self) -> None:
@@ -547,65 +601,65 @@ class LueftungsHub:
 
     # ------------------------------------------------------------------ Anzeige
 
-    def floors(self) -> dict[str, str]:
-        """Stockwerke, auf denen gerade Knoten arbeiten: Schlüssel -> Name, Reihenfolge der Firmware."""
+    def zones(self) -> dict[str, str]:
+        """Zonen, auf denen gerade Knoten arbeiten: Schlüssel -> Name, Reihenfolge der Firmware."""
         found: dict[str, tuple[int, str]] = {}
         for node in self.nodes.values():
-            key = node.floor_key(self.hass)
-            label = node.floor_label(self.hass)
+            key = node.zone_key(self.hass)
+            label = node.zone_label(self.hass)
             if key is None or label is None:
                 continue
-            candidate = (node.floor_order(self.hass), label)
+            candidate = (node.zone_order(self.hass), label)
             found[key] = min(found.get(key, candidate), candidate)
         return {key: label for key, (_, label) in sorted(found.items(), key=lambda item: item[1])}
 
     @callback
-    def async_track_floors(self, add: Callable[[dict[str, str]], None]) -> CALLBACK_TYPE:
-        """``add`` mit den vorhandenen Stockwerken aufrufen, später mit jedem neu hinzugekommenen."""
+    def async_track_zones(self, add: Callable[[dict[str, str]], None]) -> CALLBACK_TYPE:
+        """``add`` mit den vorhandenen Zonen aufrufen, später mit jedem neu hinzugekommenen."""
         known: set[str] = set()
 
         @callback
         def check() -> None:
-            new = {key: label for key, label in self.floors().items() if key not in known}
+            new = {key: label for key, label in self.zones().items() if key not in known}
             if new:
                 known.update(new)
                 add(new)
 
-        self._known_floors.append(known)
+        self._known_zones.append(known)
         remove_listener = self.async_add_listener(check)
 
         @callback
         def stop() -> None:
             remove_listener()
-            self._known_floors[:] = [entry for entry in self._known_floors if entry is not known]
+            self._known_zones[:] = [entry for entry in self._known_zones if entry is not known]
 
         check()
         return stop
 
     @callback
-    def forget_floor(self, floor: str) -> None:
-        """Gerät des Stockwerks wurde gelöscht: bei Bedarf wieder neu anlegen."""
-        for known in self._known_floors:
-            known.discard(floor)
+    def forget_zone(self, zone: str) -> None:
+        """Gerät der Zone wurde gelöscht: bei Bedarf wieder neu anlegen."""
+        for known in self._known_zones:
+            known.discard(zone)
 
-    def nodes_on_floor(self, floor: str) -> list[Node]:
-        """Knoten eines Stockwerks, nach Name sortiert."""
+    def nodes_in_zone(self, zone: str) -> list[Node]:
+        """Knoten einer Zone, nach Name sortiert."""
         return sorted(
-            (n for n in self.nodes.values() if n.floor_key(self.hass) == floor),
+            (n for n in self.nodes.values() if n.zone_key(self.hass) == zone),
             key=lambda n: n.name,
         )
 
-    def coordinators(self, floor: str) -> list[Node]:
-        """Knoten mit Busrolle Koordinator/Allein auf dem Stockwerk."""
+    def coordinators(self, zone: str) -> list[Node]:
+        """Knoten mit Busrolle Koordinator/Allein in der Zone."""
         return [
             n
-            for n in self.nodes_on_floor(floor)
+            for n in self.nodes_in_zone(zone)
             if n.available(self.hass) and n.role(self.hass) in COORDINATOR_ROLES
         ]
 
-    def coordinator(self, floor: str) -> Node | None:
-        """Der Koordinator des Stockwerks (bei mehreren der erste)."""
-        coordinators = self.coordinators(floor)
+    def coordinator(self, zone: str) -> Node | None:
+        """Der Koordinator der Zone (bei mehreren der erste)."""
+        coordinators = self.coordinators(zone)
         return coordinators[0] if coordinators else None
 
     def node_warnings(self, node: Node) -> list[str]:
@@ -633,14 +687,14 @@ class LueftungsHub:
             warnings.append(WARN_THREAD_WEAK)
         return warnings
 
-    def floor_warnings(self, floor: str) -> list[str]:
-        """Warnungen des Busses eines Stockwerks."""
+    def zone_warnings(self, zone: str) -> list[str]:
+        """Warnungen des Busses einer Zone."""
         online = [
-            n for n in self.nodes_on_floor(floor) if n.available(self.hass) and not n.unconfigured(self.hass)
+            n for n in self.nodes_in_zone(zone) if n.available(self.hass) and not n.unconfigured(self.hass)
         ]
         if not online:
             return []
-        count = len(self.coordinators(floor))
+        count = len(self.coordinators(zone))
         if count == 0:
             return [WARN_NO_COORDINATOR]
         if count > 1:
@@ -648,10 +702,10 @@ class LueftungsHub:
         return []
 
     def all_warnings(self) -> list[dict[str, str]]:
-        """Alle Warnungen im Haus: [{"knoten"|"stockwerk": …, "warnung": code}]."""
+        """Alle Warnungen im Haus: [{"knoten"|"zone": …, "warnung": code}]."""
         result: list[dict[str, str]] = []
-        for floor, label in self.floors().items():
-            result.extend({"stockwerk": label, "warnung": w} for w in self.floor_warnings(floor))
+        for zone, label in self.zones().items():
+            result.extend({"zone": label, "warnung": w} for w in self.zone_warnings(zone))
         for node in sorted(self.nodes.values(), key=lambda n: n.name):
             result.extend({"knoten": node.name, "warnung": w} for w in self.node_warnings(node))
         return result
@@ -669,7 +723,8 @@ class LueftungsHub:
             "short_name": node.short_name(),
             "device_id": node.device_id,
             "area_id": node.area_id,
-            "floor": node.floor_key(hass),
+            "zone": node.zone_key(hass),
+            "floor": floor_overview(hass, node.area_id),
             "version": node.version_text(hass),
             "firmware_ok": node.firmware_ok(hass),
             "available": node.available(hass),
@@ -683,25 +738,25 @@ class LueftungsHub:
 
     def overview(self) -> dict[str, Any]:
         """Hausübersicht für die Lovelace-Karte."""
-        floors = []
-        for key, label in self.floors().items():
+        zones = []
+        for key, label in self.zones().items():
             coordinator = self.coordinator(key)
-            floors.append(
+            zones.append(
                 {
                     "key": key,
                     "name": label,
                     "coordinator": coordinator.mac if coordinator else None,
-                    "warnings": self.floor_warnings(key),
-                    "nodes": [self.node_overview(n) for n in self.nodes_on_floor(key)],
+                    "warnings": self.zone_warnings(key),
+                    "nodes": [self.node_overview(n) for n in self.nodes_in_zone(key)],
                 }
             )
         unassigned = [
             self.node_overview(n)
             for n in sorted(self.nodes.values(), key=lambda n: n.name)
-            if n.floor_key(self.hass) is None
+            if n.zone_key(self.hass) is None
         ]
         return {
-            "floors": floors,
+            "zones": zones,
             "unassigned": unassigned,
             "outdoor": {"temperature": self.outdoor_temperature, "humidity": self.outdoor_humidity},
             "last_send": self.last_send.isoformat() if self.last_send else None,

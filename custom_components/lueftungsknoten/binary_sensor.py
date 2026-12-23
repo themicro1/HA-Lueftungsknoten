@@ -1,4 +1,4 @@
-"""Binärsensoren: Warnungen im Haus, je Stockwerk Adresskonflikt und Busproblem."""
+"""Binärsensoren: Warnungen im Haus, je Zone Adresskonflikt und Busproblem."""
 
 from __future__ import annotations
 
@@ -29,14 +29,14 @@ async def async_setup_entry(
     async_add_entities([WarningSensor(hub)])
 
     @callback
-    def add_floors(floors: dict[str, str]) -> None:
+    def add_zones(zones: dict[str, str]) -> None:
         async_add_entities(
-            sensor(hub, floor, name)
-            for floor, name in floors.items()
+            sensor(hub, zone, name)
+            for zone, name in zones.items()
             for sensor in (AddressConflictSensor, BusProblemSensor)
         )
 
-    entry.async_on_unload(hub.async_track_floors(add_floors))
+    entry.async_on_unload(hub.async_track_zones(add_zones))
 
 
 class WarningSensor(LueftungsEntity, BinarySensorEntity):
@@ -60,50 +60,50 @@ class WarningSensor(LueftungsEntity, BinarySensorEntity):
 
 
 class AddressConflictSensor(LueftungsEntity, BinarySensorEntity):
-    """Ein Knoten des Stockwerks meldet einen Adresskonflikt."""
+    """Ein Knoten der Zone meldet einen Adresskonflikt."""
 
     _attr_device_class = BinarySensorDeviceClass.PROBLEM
 
-    def __init__(self, hub: LueftungsHub, floor: str, floor_name: str) -> None:
-        """Sensor am Gerät des Stockwerks."""
-        super().__init__(hub, "address_conflict", floor, floor_name)
-        self._floor = floor
+    def __init__(self, hub: LueftungsHub, zone: str, zone_name: str) -> None:
+        """Sensor am Gerät der Zone."""
+        super().__init__(hub, "address_conflict", zone, zone_name)
+        self._zone = zone
 
     @property
     def available(self) -> bool:
         """Nur mit verbundenen Knoten."""
-        return any(n.available(self.hub.hass) for n in self.hub.nodes_on_floor(self._floor))
+        return any(n.available(self.hub.hass) for n in self.hub.nodes_in_zone(self._zone))
 
     @property
     def is_on(self) -> bool:
         """Adresskonflikt."""
-        return any(n.is_on(self.hub.hass, "address_conflict") for n in self.hub.nodes_on_floor(self._floor))
+        return any(n.is_on(self.hub.hass, "address_conflict") for n in self.hub.nodes_in_zone(self._zone))
 
 
 class BusProblemSensor(LueftungsEntity, BinarySensorEntity):
-    """Kein oder mehr als ein Koordinator auf dem Stockwerk."""
+    """Kein oder mehr als ein Koordinator in der Zone."""
 
     _attr_device_class = BinarySensorDeviceClass.PROBLEM
 
-    def __init__(self, hub: LueftungsHub, floor: str, floor_name: str) -> None:
-        """Sensor am Gerät des Stockwerks."""
-        super().__init__(hub, "bus_problem", floor, floor_name)
-        self._floor = floor
+    def __init__(self, hub: LueftungsHub, zone: str, zone_name: str) -> None:
+        """Sensor am Gerät der Zone."""
+        super().__init__(hub, "bus_problem", zone, zone_name)
+        self._zone = zone
 
     @property
     def available(self) -> bool:
         """Nur mit verbundenen Knoten."""
-        return any(n.available(self.hub.hass) for n in self.hub.nodes_on_floor(self._floor))
+        return any(n.available(self.hub.hass) for n in self.hub.nodes_in_zone(self._zone))
 
     @property
     def is_on(self) -> bool:
         """Busproblem."""
-        return bool(self.hub.floor_warnings(self._floor))
+        return bool(self.hub.zone_warnings(self._zone))
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         """Welches Problem, Zahl der Koordinatoren."""
         return {
-            "warnungen": self.hub.floor_warnings(self._floor),
-            "koordinatoren": [n.name for n in self.hub.coordinators(self._floor)],
+            "warnungen": self.hub.zone_warnings(self._zone),
+            "koordinatoren": [n.name for n in self.hub.coordinators(self._zone)],
         }

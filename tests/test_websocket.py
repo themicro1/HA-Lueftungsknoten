@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
+
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import area_registry as ar, floor_registry as fr
 from homeassistant.setup import async_setup_component
+from homeassistant.util import dt as dt_util
+from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
 from .conftest import add_node, setup_integration
 
@@ -11,7 +16,7 @@ MAC_A = "aa:bb:cc:00:00:01"
 
 
 async def test_overview_and_subscribe(hass: HomeAssistant, hass_ws_client) -> None:
-    """Übersicht enthält Stockwerke, Knoten und Entitäten; Abo meldet Änderungen."""
+    """Übersicht enthält Zonen, Knoten und Entitäten; Abo meldet Änderungen."""
     assert await async_setup_component(hass, "websocket_api", {})
     node = add_node(hass, "x-1-lueftung-000001", MAC_A, room_sensor=True)
     await setup_integration(hass)
@@ -20,7 +25,7 @@ async def test_overview_and_subscribe(hass: HomeAssistant, hass_ws_client) -> No
     await client.send_json_auto_id({"type": "lueftungsknoten/overview"})
     msg = await client.receive_json()
     assert msg["success"]
-    unten = next(f for f in msg["result"]["floors"] if f["key"] == "unten")
+    unten = next(f for f in msg["result"]["zones"] if f["key"] == "unten")
     assert unten["coordinator"] == MAC_A
     assert unten["entities"]["air_balance"].startswith("sensor.")
     entry = unten["nodes"][0]
@@ -43,5 +48,26 @@ async def test_overview_and_subscribe(hass: HomeAssistant, hass_ws_client) -> No
     hass.states.async_set(node.eid("Lüfterfehler"), "on")
     await hass.async_block_till_done()
     event = await client.receive_json()
-    nodes = event["event"]["floors"][0]["nodes"]
+    nodes = event["event"]["zones"][0]["nodes"]
     assert "fan_fault" in nodes[0]["warnings"]
+
+
+async def test_floor_from_home_assistant(hass: HomeAssistant) -> None:
+    """Stockwerk kommt aus dem Bereich des Geräts und folgt Änderungen; die Zone bleibt davon unberührt."""
+    area = ar.async_get(hass).async_create("Raum")
+    add_node(hass, "x-1-lueftung-000001", MAC_A, area_id=area.id)
+    entry = await setup_integration(hass)
+    node = entry.runtime_data.overview()["zones"][0]["nodes"][0]
+    assert (node["zone"], node["floor"]) == ("unten", None)
+
+    updates: list[None] = []
+    entry.runtime_data.async_add_listener(lambda: updates.append(None))
+    floor = fr.async_get(hass).async_create("Dachgeschoss", level=2)
+    ar.async_get(hass).async_update(area.id, floor_id=floor.floor_id)
+    await hass.async_block_till_done()
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=30))
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert updates
+    node = entry.runtime_data.overview()["zones"][0]["nodes"][0]
+    assert node["zone"] == "unten"
+    assert node["floor"] == {"id": floor.floor_id, "name": "Dachgeschoss", "level": 2}

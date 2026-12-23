@@ -23,8 +23,8 @@ def _eid(hass: HomeAssistant, entry_id: str, key: str) -> str:
     return entity_id
 
 
-async def test_floor_entities(hass: HomeAssistant) -> None:
-    """Stockwerk: Koordinator, Luftbilanz, Teilnehmer; Oben ohne Knoten gibt es nicht."""
+async def test_zone_entities(hass: HomeAssistant) -> None:
+    """Zone: Koordinator, Luftbilanz, Teilnehmer; Oben ohne Knoten gibt es nicht."""
     add_node(hass, "x-1-lueftung-000001", MAC_A, role="Koordinator")
     add_node(hass, "x-2-lueftung-000002", MAC_B, role="Teilnehmer")
     entry = await setup_integration(hass)
@@ -32,7 +32,7 @@ async def test_floor_entities(hass: HomeAssistant) -> None:
     assert hass.states.get(_eid(hass, entry.entry_id, "unten_coordinator")).state == "X 1 LUEFTUNG 000001"
     assert hass.states.get(_eid(hass, entry.entry_id, "unten_air_balance")).state == "3.0"
     assert hass.states.get(_eid(hass, entry.entry_id, "unten_participants")).state == "2.0"
-    assert _floor_devices(hass, entry.entry_id) == {"Ventilation Unten"}
+    assert _zone_devices(hass, entry.entry_id) == {"Ventilation zone Unten"}
     assert hass.states.get(_eid(hass, entry.entry_id, "unten_bus_problem")).state == "off"
     assert hass.states.get(_eid(hass, entry.entry_id, "house_nodes_online")).state == "2"
     assert hass.states.get(_eid(hass, entry.entry_id, "house_warning")).state == "off"
@@ -56,7 +56,7 @@ async def test_warnings(hass: HomeAssistant) -> None:
 
     warning = hass.states.get(_eid(hass, entry.entry_id, "house_warning"))
     assert warning.state == "on"
-    codes = {(w.get("knoten") or w.get("stockwerk"), w["warnung"]) for w in warning.attributes["warnungen"]}
+    codes = {(w.get("knoten") or w.get("zone"), w["warnung"]) for w in warning.attributes["warnungen"]}
     assert ("Unten", "multiple_coordinators") in codes
     assert ("X 1 LUEFTUNG 000001", "fan_fault") in codes
     assert ("X 1 LUEFTUNG 000001", "address_conflict") in codes
@@ -77,7 +77,7 @@ async def test_diagnostics(hass: HomeAssistant) -> None:
     assert node["busrolle"] == "Koordinator"
     assert node["version"] == "2.10.0"
     assert node["gesendet"]["aussenluft"]["werte"] == {"temperatur": 5.0, "feuchte": 70.0}
-    assert diag["stockwerke"]["unten"]["koordinator"] == MAC_A
+    assert diag["zonen"]["unten"]["koordinator"] == MAC_A
 
 
 async def test_unload(hass: HomeAssistant) -> None:
@@ -87,40 +87,40 @@ async def test_unload(hass: HomeAssistant) -> None:
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 
-def _floor_devices(hass: HomeAssistant, entry_id: str) -> set[str]:
+def _zone_devices(hass: HomeAssistant, entry_id: str) -> set[str]:
     devices = dr.async_entries_for_config_entry(dr.async_get(hass), entry_id)
     return {d.name for d in devices if d.model == "Bus"}
 
 
-async def test_single_floor(hass: HomeAssistant) -> None:
-    """Nur ein Stockwerk: nur dieses wird angelegt, auch wenn die Firmware mehr zur Auswahl hat."""
-    add_node(hass, "x-1-lueftung-000001", MAC_A, floor="Oben")
+async def test_single_zone(hass: HomeAssistant) -> None:
+    """Nur eine Zone: nur diese wird angelegt, auch wenn die Firmware mehr zur Auswahl hat."""
+    add_node(hass, "x-1-lueftung-000001", MAC_A, zone="Oben")
     entry = await setup_integration(hass)
-    assert _floor_devices(hass, entry.entry_id) == {"Ventilation Oben"}
-    assert [f["key"] for f in entry.runtime_data.overview()["floors"]] == ["oben"]
+    assert _zone_devices(hass, entry.entry_id) == {"Ventilation zone Oben"}
+    assert [f["key"] for f in entry.runtime_data.overview()["zones"]] == ["oben"]
 
 
-async def test_many_floors_in_firmware_order(hass: HomeAssistant) -> None:
-    """Beliebig viele Stockwerke mit beliebigen Namen, sortiert wie in der Auswahl der Firmware."""
+async def test_many_zones_in_firmware_order(hass: HomeAssistant) -> None:
+    """Beliebig viele Zonen mit beliebigen Namen, sortiert wie in der Auswahl der Firmware."""
     options = ["Unten", "Oben", "Dach", "Anbau 2", "House"]
-    for i, floor in enumerate(reversed(options)):
-        node = add_node(hass, f"x-{i}-lueftung-00000{i}", f"aa:bb:cc:00:00:0{i}", floor=floor)
-        hass.states.async_set(node.eid("Stockwerk"), floor, {"options": options})
+    for i, zone in enumerate(reversed(options)):
+        node = add_node(hass, f"x-{i}-lueftung-00000{i}", f"aa:bb:cc:00:00:0{i}", zone=zone)
+        hass.states.async_set(node.eid("Stockwerk"), zone, {"options": options})
     entry = await setup_integration(hass)
-    floors = entry.runtime_data.overview()["floors"]
-    assert [f["name"] for f in floors] == options
-    assert [f["key"] for f in floors] == ["unten", "oben", "dach", "anbau_2", "floor_house"]
-    assert _floor_devices(hass, entry.entry_id) == {f"Ventilation {name}" for name in options}
+    zones = entry.runtime_data.overview()["zones"]
+    assert [f["name"] for f in zones] == options
+    assert [f["key"] for f in zones] == ["unten", "oben", "dach", "anbau_2", "floor_house"]
+    assert _zone_devices(hass, entry.entry_id) == {f"Ventilation zone {name}" for name in options}
     assert hass.states.get(_eid(hass, entry.entry_id, "anbau_2_bus_problem")).state == "off"
 
 
-async def test_floor_appears_later(hass: HomeAssistant) -> None:
-    """Knoten verbindet sich erst später bzw. wechselt das Stockwerk: neues Gerät ohne Neustart."""
+async def test_zone_appears_later(hass: HomeAssistant) -> None:
+    """Knoten verbindet sich erst später bzw. wechselt die Zone: neues Gerät ohne Neustart."""
     a = add_node(hass, "x-1-lueftung-000001", MAC_A)
     hass.states.async_set(a.eid("Busrolle"), "unavailable")
     hass.states.async_set(a.eid("Stockwerk"), "unavailable")
     entry = await setup_integration(hass)
-    assert _floor_devices(hass, entry.entry_id) == set()
+    assert _zone_devices(hass, entry.entry_id) == set()
 
     hass.states.async_set(a.eid("Stockwerk"), "Unten")
     hass.states.async_set(a.eid("Busrolle"), "Koordinator")
@@ -130,22 +130,22 @@ async def test_floor_appears_later(hass: HomeAssistant) -> None:
     hass.states.async_set(a.eid("Stockwerk"), "Dach")
     await hass.async_block_till_done()
     assert hass.states.get(_eid(hass, entry.entry_id, "dach_coordinator")).state == "X 1 LUEFTUNG 000001"
-    # Das alte Stockwerk bleibt stehen (nichts wird von selbst gelöscht), ist aber nicht verfügbar
+    # Die alte Zone bleibt stehen (nichts wird von selbst gelöscht), ist aber nicht verfügbar
     assert hass.states.get(_eid(hass, entry.entry_id, "unten_coordinator")).state == "unavailable"
 
 
-async def test_unconfigured_node_creates_no_floor(hass: HomeAssistant) -> None:
-    """Ohne Adresse steht das Stockwerk noch auf der Vorgabe: kein Gerät, Knoten "ohne Stockwerk"."""
+async def test_unconfigured_node_creates_no_zone(hass: HomeAssistant) -> None:
+    """Ohne Adresse steht die Zone noch auf der Vorgabe: kein Gerät, Knoten ohne Zone."""
     add_node(hass, "x-1-lueftung-000001", MAC_A, role="Nicht konfiguriert")
     entry = await setup_integration(hass)
-    assert _floor_devices(hass, entry.entry_id) == set()
+    assert _zone_devices(hass, entry.entry_id) == set()
     overview = entry.runtime_data.overview()
-    assert overview["floors"] == []
+    assert overview["zones"] == []
     assert overview["unassigned"][0]["warnings"] == ["unconfigured"]
 
 
-async def test_remove_floor_device(hass: HomeAssistant) -> None:
-    """Leeres Stockwerk lässt sich löschen und entsteht neu, sobald dort wieder ein Knoten arbeitet."""
+async def test_remove_zone_device(hass: HomeAssistant) -> None:
+    """Leere Zone lässt sich löschen und entsteht neu, sobald dort wieder ein Knoten arbeitet."""
     a = add_node(hass, "x-1-lueftung-000001", MAC_A)
     entry = await setup_integration(hass)
     dev_reg = dr.async_get(hass)
@@ -171,7 +171,7 @@ async def test_remove_floor_device(hass: HomeAssistant) -> None:
     assert hass.states.get(_eid(hass, entry.entry_id, "unten_coordinator")).state == "X 1 LUEFTUNG 000001"
 
 
-async def test_existing_floor_entities_survive_update(hass: HomeAssistant) -> None:
+async def test_existing_zone_entities_survive_update(hass: HomeAssistant) -> None:
     """Entitäten aus 0.2.0 (gleiche unique_id) behalten ihre Entity-ID."""
     add_node(hass, "x-1-lueftung-000001", MAC_A)
     entry = MockConfigEntry(domain="lueftungsknoten", unique_id="lueftungsknoten", options={})
@@ -188,17 +188,17 @@ async def test_existing_floor_entities_survive_update(hass: HomeAssistant) -> No
     assert hass.states.get(old.entity_id).state == "X 1 LUEFTUNG 000001"
 
 
-async def test_floor_linked_to_house_without_deprecations(
+async def test_zone_linked_to_house_without_deprecations(
     hass: HomeAssistant, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """Stockwerk hängt am Gerät Haus; HA meldet keine veralteten Aufrufe der Integration."""
+    """Zone hängt am Gerät Haus; HA meldet keine veralteten Aufrufe der Integration."""
     add_node(hass, "x-1-lueftung-000001", MAC_A)
     entry = await setup_integration(hass)
     ent_reg = er.async_get(hass)
     dev_reg = dr.async_get(hass)
     house = dev_reg.async_get(ent_reg.async_get(_eid(hass, entry.entry_id, "house_nodes_online")).device_id)
-    floor = dev_reg.async_get(ent_reg.async_get(_eid(hass, entry.entry_id, "unten_coordinator")).device_id)
+    zone = dev_reg.async_get(ent_reg.async_get(_eid(hass, entry.entry_id, "unten_coordinator")).device_id)
     assert house.name == "Ventilation"
-    assert floor.via_device_id == house.id
+    assert zone.via_device_id == house.id
     reports = [r.getMessage() for r in caplog.records if "Detected that custom integration" in r.getMessage()]
     assert reports == []

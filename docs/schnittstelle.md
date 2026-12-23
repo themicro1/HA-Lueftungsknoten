@@ -1,7 +1,7 @@
 # Schnittstelle der Lüftungsknoten (Kurzfassung)
 
 Maßgeblich ist [Lueftungsknoten/docs/home-assistant.md](https://github.com/themicro1/Lueftungsknoten/blob/main/docs/home-assistant.md).
-Stand Firmware 2.11.0.
+Stand Firmware 2.12.0.
 
 ## Knoten erkennen
 
@@ -9,8 +9,10 @@ Stand Firmware 2.11.0.
   (Text beginnt mit der Firmwareversion, z. B. `2.10.0 · Twin · Spannung 7,5–15,2 V · …`), „Busrolle“, „Gerät“.
 - Firmware ≥ 2.10.0 (hat die API-Aktionen): Entität „Raumlogik“ vorhanden, Version in „Konfiguration“ ≥ 2.10.0.
 - Gerätetyp (Single/Twin) und Sensorausstattung stehen in „Konfiguration“ bzw. „Sensoren“.
-- Stockwerk („Stockwerk“, in 2.10.0 Unten/Oben; die Integration übernimmt jeden Wert) und Adresse („Adresse“, 1–14, 0 = nicht eingerichtet) sind Konfigurations-
-  Entitäten des Knotens.
+- Zone (Knoten an einem Bus, nicht das Stockwerk): bis 2.11.x Auswahl „Stockwerk“ (Unten/Oben), ab 2.12.0 `zone`
+  (Kennung 0–255) und `zone_name` aus `konfiguration`, zur Anzeige Textsensor „Zone“. Die Entitäten der Integration
+  hängen an der Kennung (0 = `unten`, 1 = `oben`, sonst `zone_<n>`), der Name ist frei.
+- Adresse (1–14, 0 = nicht eingerichtet): bis 2.11.x Entität „Adresse“, ab 2.12.0 nur über `konfiguration`.
 
 ## Busrolle
 
@@ -22,7 +24,7 @@ Stand Firmware 2.11.0.
 | Suche | sucht den Bus | nein |
 | Nicht konfiguriert | Adresse 0 | nein |
 
-Je Stockwerk gibt es höchstens einen Koordinator. Die Rolle kann wechseln (Ausfall, neue Knoten) – vor jedem Senden
+Je Zone gibt es höchstens einen Koordinator. Die Rolle kann wechseln (Ausfall, neue Knoten) – vor jedem Senden
 neu bestimmen.
 
 ## API-Aktionen
@@ -48,6 +50,13 @@ Config-Entry der ESPHome-Integration.
   beide Raumwerte als unbekannt raus. Erkannt wird das am ungerundet gleichen Wert; gerundet weitergereichte Werte
   fallen nicht auf. Dann eine andere Quelle wählen.
 - „Eingänge“ zeigt nach dem Senden die Herkunft (HA / Bus / eigener Sensor) – zur Kontrolle.
+
+## Einrichtung
+
+`node_config.py`, ab 2.12.0: `konfiguration` (Antwort: `werte`, `grenzen` als [min, max, Schritt], `sensoren`,
+`vorschlag_typ`, `neustart_noetig`), `einstellen` (`werte: string`, JSON-Objekt; alles oder nichts; Antwort `ok`,
+`fehler`, `neustart_noetig`) und `kommando` (`befehl: string`, `erkennen` oder `neustart`). Die Integration liest die
+Einstellungen, sobald sich ein Knoten verbindet, und merkt sie sich für Reihenfolge der Zonen, Adresse und Namen.
 
 ## Diagnose auf Abruf
 

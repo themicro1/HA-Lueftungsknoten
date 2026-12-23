@@ -4,8 +4,8 @@ Home-Assistant-Integration (Custom Component, HACS) für die
 [Lüftungsknoten](https://github.com/themicro1/Lueftungsknoten) – ESPHome-Knoten (ESP32-C6, Thread, RS-485), die
 dezentrale inVENTer-Lüfter mit Wärmerückgewinnung steuern.
 
-> **Status: 0.6.0 (Diagnose auf Abruf).** Senden und Entitäten laufen mit einem echten Knoten. Karten und Abruf sind mit
-> nachgebildeten Werten geprüft, noch nicht mit einem Knoten ab Firmware 2.11.0.
+> **Status: 0.7.0 (Knoten einrichten).** Senden und Entitäten laufen mit einem echten Knoten. Karten, Abruf und
+> Einrichtung sind mit nachgebildeten Werten geprüft, noch nicht mit einem Knoten ab Firmware 2.11.0.
 > Bis zum Umstieg übernimmt eine Automation die Aufgabe: [`beispiele/uebergang-automation.yaml`](beispiele/uebergang-automation.yaml).
 
 ## Aufgabe
@@ -19,7 +19,7 @@ Home Assistant weiter. Die Integration ergänzt, was die Knoten nicht selbst kö
    - Raumtemperatur und -feuchte an jeden Knoten mit bekannter Quelle, auch mit eigenem Raumsensor: Der Knoten
      nimmt seinen eigenen Wert, ab Firmware 2.10.2 den gesendeten als Ersatz, wenn der Sensor ausfällt.
    - Anwesenheit je Knoten („eine Quelle an = jemand da“).
-2. **Informationen bündeln und anzeigen**: Geräte je Stockwerk, Hausübersicht, Lovelace-Karte, Diagnose.
+2. **Informationen bündeln und anzeigen**: Geräte je Zone, Hausübersicht, Lovelace-Karte, Diagnose.
 
 Die Integration baut auf der ESPHome-Integration auf; die Knoten bleiben normale ESPHome-Geräte. Es gibt keine
 eigene Verbindung zu den Knoten.
@@ -41,11 +41,50 @@ eigene Verbindung zu den Knoten.
 |---|---|
 | Außenluft | Quellen ändern |
 | Knoten einstellen | Knoten wählen, dann **Raumwerte** (Temperatur und Feuchte vom selben Gerät, z. B. Raumthermostat, nicht vom Knoten selbst; bei eigenem Raumsensor als Ersatz) und **Anwesenheit** (Lichter, Bewegungs-/Präsenzmelder, Personen, Zonen …). Vorschlag aus dem Bereich des Knotens. |
+| Knoten einrichten | ab Firmware 2.12.0, siehe [unten](#knoten-einrichten) |
+| Zonen umbenennen | ab Firmware 2.12.0, siehe [unten](#zonen-und-stockwerke) |
 | Speichern und schließen | übernimmt alle Änderungen |
 
 Knoten erkennt die Integration selbst: ESPHome-Geräte mit Hersteller `eigenbau`, Modell `luefterknoten`
 (`esphome: project`), ersatzweise mit der Entität „Busrolle“. Entitäten werden über ihre `unique_id` gefunden;
 umbenannte Entity-IDs stören nicht. Knoten unter Firmware 2.10.0 werden angezeigt, aber nicht angeschrieben.
+
+## Knoten einrichten
+
+Ab Firmware 2.12.0 laufen alle Knoten mit derselben ESPHome-Datei. Was sie unterscheidet, stellst du unter
+„Konfigurieren“ → „Knoten einrichten“ ein (nur Administratoren). Jede Seite wird beim Absenden **sofort im Knoten**
+gespeichert und gilt auch ohne Home Assistant.
+
+| Seite | Inhalt |
+|---|---|
+| Name, Zone, Adresse, Typ und Sensoren | Name (so heißt danach auch das Gerät in HA, Entity-IDs bleiben), Zone (vorhandene wählen oder neue eintippen), Adresse (im ganzen Haus eindeutig), Single/Twin, gesteckte Sensoren |
+| Fühler abgleichen, Drehrichtung, Abtauen | Abgleich der Temperaturfühler, Richtung je Lüfter tauschen, Abtauen ein/aus |
+| Feuchte-Boost und Entfeuchten / Beschlagschutz | Schwellen und Stärken der Raumlogik |
+| Erkennen, Neu starten | Lüfter 15 s laufen lassen; Neustart |
+
+- **Typ:** Der Knoten schlägt Single oder Twin nach den angeschlossenen Temperaturfühlern vor. Bis zur Bestätigung
+  bleiben die Lüfter aus.
+- **Sensoren:** „Automatisch suchen“ schaltet einen gefundenen Sensor dauerhaft ein. Ausgeschaltete erzeugen keine
+  Fehlermeldungen und keine Entitäten.
+- Nach einer Änderung an Typ oder Sensoren startet der Knoten von selbst neu.
+- Die ESPHome-Aktionen dahinter (`esphome.<knoten>_einstellen` …) prüft Home Assistant nicht auf Adminrechte.
+
+## Zonen und Stockwerke
+
+**Zone** und **Stockwerk** sind zwei verschiedene Dinge:
+
+- Eine **Zone** sind die Knoten an einem Bus: Sie laufen im Takt, haben einen Koordinator und eine gemeinsame
+  Luftbilanz. Die Zone steht im Knoten.
+- Das **Stockwerk** kommt aus Home Assistant: Gerät des Knotens → Bereich → Etage. Die Karten gruppieren danach. Ist
+  dort nichts zugeordnet, gruppieren sie nach Zone.
+
+Namen und Anzahl der Zonen sind frei (Firmware ab 2.12.0, ältere kennt nur Unten und Oben):
+
+- **Anlegen:** bei „Knoten einrichten“ einen neuen Namen eintippen. Dafür müssen alle Knoten verbunden sein, damit
+  die Kennung am Bus frei ist.
+- **Umbenennen:** „Konfigurieren“ → „Zonen umbenennen“. Der Name wird sofort in allen Knoten der Zone gespeichert;
+  Kennung am Bus, Entity-IDs und Verlauf bleiben.
+- **Entfernen:** alle Knoten einer anderen Zone zuordnen, dann das leere Gerät der Zone löschen.
 
 ## Senden
 
@@ -116,16 +155,14 @@ Eigene Entitäten nur dort, wo sie etwas zusammenfassen; die Werte der Knoten bl
 | Lüftung | Knoten verbunden | Anzahl; Attribute: gesamt, mit Raumlogik, Knotenliste |
 | Lüftung | Warnung | Problem im Haus; Attribut `warnungen` |
 | Lüftung | Letzte Sendung | Zeitpunkt (Diagnose) |
-| Lüftung *Stockwerk* | Koordinator | Knotenname des Koordinators |
-| Lüftung *Stockwerk* | Luftbilanz, Teilnehmer, Stärke | vom Koordinator des Busses |
-| Lüftung *Stockwerk* | Adresskonflikt | ein Knoten des Stockwerks meldet einen |
-| Lüftung *Stockwerk* | Busproblem | kein oder mehr als ein Koordinator |
+| Lüftung Zone *Name* | Koordinator | Knotenname des Koordinators |
+| Lüftung Zone *Name* | Luftbilanz, Teilnehmer, Stärke | vom Koordinator des Busses |
+| Lüftung Zone *Name* | Adresskonflikt | ein Knoten der Zone meldet einen |
+| Lüftung Zone *Name* | Busproblem | kein oder mehr als ein Koordinator |
 
-**Stockwerke** kommen aus den Knoten (Entität „Stockwerk“), nicht aus der Integration: Für jedes Stockwerk, auf dem
-ein Knoten mit Adresse arbeitet, entsteht ein Gerät – eines, zwei oder beliebig viele, mit dem Namen, den der Knoten
-meldet. Neue kommen ohne Neustart dazu. Knoten ohne Adresse stehen unter „Ohne Stockwerk“, bis sie eingerichtet sind.
-Arbeitet auf einem Stockwerk kein Knoten mehr, bleibt sein Gerät stehen (nicht verfügbar) und lässt sich auf der
-Geräteseite löschen. Welche Stockwerke zur Auswahl stehen, legt die Firmware fest (2.10.0: Unten und Oben).
+Für jede [Zone](#zonen-und-stockwerke), in der ein Knoten mit Adresse arbeitet, entsteht ein Gerät. Neue kommen ohne
+Neustart dazu. Arbeitet in einer Zone kein Knoten mehr, bleibt ihr Gerät stehen (nicht verfügbar) und lässt sich auf
+der Geräteseite löschen.
 
 Warnungen: nicht verbunden, Firmware < 2.10.0 (nur Hinweis), nicht eingerichtet (Adresse 0), Lüfterfehler,
 Adresskonflikt, Eingänge veraltet („zu alt“ in „Eingänge“), Thread schwach (Linkqualität ≤ 1 oder Signal
@@ -137,7 +174,7 @@ Drei Karten, automatisch geladen (keine Ressource von Hand nötig) und in der Ka
 
 | Karte | zeigt |
 |---|---|
-| `custom:lueftungsknoten-house-card` | **Haus** im Schnitt: jedes Stockwerk mit seinen Knoten und der Luftbilanz, Außenluft, Knoten ohne Stockwerk darunter. Klick auf einen Knoten öffnet seinen Luftweg. |
+| `custom:lueftungsknoten-house-card` | **Haus** im Schnitt: jedes Stockwerk mit seinen Knoten und der Luftbilanz der Zone, Außenluft, Knoten ohne Stockwerk darunter. Klick auf einen Knoten öffnet seinen Luftweg. |
 | `custom:lueftungsknoten-airflow-card` | **Luftweg** eines Knotens: Wand mit Lüfter und Wärmespeicher, Temperaturen, Wärmerückgewinnung, Fensterrand gegen Taupunkt, Verlauf der Feuchte, Bedienung |
 | `custom:lueftungsknoten-card` | **Liste**: eine Zeile je Knoten; Klick öffnet den Lüfter |
 
@@ -158,7 +195,7 @@ type: custom:lueftungsknoten-airflow-card
 ```yaml
 type: custom:lueftungsknoten-card
 # title: Lüftung
-# floors: [Oben]          # Namen wie am Knoten; sonst alle Stockwerke mit Knoten
+# floors: [Obergeschoss]  # Stockwerke aus Home Assistant oder Zonen; sonst alle
 # show_room: true         # Raumtemperatur/-feuchte
 # details: false          # Koordinator, Teilnehmer, Luftbilanz, letzte Phase, Raumlogik, Wärmerückgewinnung
 # show_hrv: true          # Wärmerückgewinnung in den Einzelheiten
@@ -174,12 +211,12 @@ type: custom:lueftungsknoten-card
 
 ## Diagnose
 
-Geräte & Dienste → Lüftungsknoten → ⋮ → Diagnose herunterladen: je Knoten Version, Busrolle, Stockwerk, Adresse,
+Geräte & Dienste → Lüftungsknoten → ⋮ → Diagnose herunterladen: je Knoten Version, Busrolle, Zone, Adresse,
 „Eingänge“, Raumlogik, verfügbare Aktionen, Optionen, Warnungen und die zuletzt gesendeten Werte mit Ergebnis.
 Bereichsnamen sind nicht enthalten.
 
 Ab Firmware 2.11.0 liest der Download zusätzlich den Puffer jedes Knotens (`diagnosepuffer`): Livewerte, Verlauf alle
-30 s, jede Phase und Thread-Werte alle 5 min, jeweils die letzten 24 h seit dem letzten Neustart des Knotens. Diese
+30 s, jede Phase und Thread-Werte alle 5 min, jeweils die letzten 24 h seit dem letzten Neustart des Knotens, und ab 2.12.0 alle Einstellungen. Diese
 Werte belasten weder Funk noch Recorder, solange niemand sie abruft.
 
 Karte und Download geben die Werte nur an Administratoren. Die ESPHome-Aktion `esphome.<knoten>_diagnose` selbst prüft

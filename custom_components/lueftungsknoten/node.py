@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 import re
+from typing import Any
 
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant, State
@@ -17,6 +18,7 @@ from homeassistant.helpers import (
     area_registry as ar,
     device_registry as dr,
     entity_registry as er,
+    floor_registry as fr,
 )
 from homeassistant.util import slugify
 
@@ -26,9 +28,11 @@ from .const import (
     NODE_MANUFACTURER,
     NODE_MODEL,
     ROLE_UNCONFIGURED,
+    SETTINGS_FIRMWARE,
 )
 
 ESPHOME_DOMAIN = "esphome"
+DEFAULT_ZONES = {0: "Unten", 1: "Oben"}  # so nennt die Firmware Zonen ohne Namen
 
 # Schlüssel -> (ESPHome-Typ, Entitätsname in der Firmware)
 NODE_ENTITIES: dict[str, tuple[str, str]] = {
@@ -43,7 +47,7 @@ NODE_ENTITIES: dict[str, tuple[str, str]] = {
     "defrost_reason": ("text_sensor", "Abtaugrund"),
     "direction_1": ("text_sensor", "Richtung Lüfter 1"),
     "direction_2": ("text_sensor", "Richtung Lüfter 2"),
-    "floor": ("select", "Stockwerk"),
+    "zone": ("select", "Stockwerk"),
     "mode": ("select", "Betriebsart"),
     "humidity_boost": ("select", "Feuchte-Boost"),
     "fog_protection": ("select", "Beschlagschutz"),
@@ -94,6 +98,9 @@ NODE_ENTITIES: dict[str, tuple[str, str]] = {
     "boost": ("switch", "Boost"),
 }
 
+# Ab Firmware 2.12.0 anderer Typ: gilt, sobald es die Entität gibt (die alte kann verwaist im Register stehen)
+NEWER_ENTITIES: dict[str, tuple[str, str]] = {"zone": ("text_sensor", "Zone")}
+
 # ESPHome-Typ -> HA-Domäne
 _TYPE_TO_DOMAIN = {"text_sensor": "sensor", "text_info": "text"}
 
@@ -125,6 +132,8 @@ class Node:
     area_id: str | None
     sw_version: str | None
     entities: dict[str, str] = field(default_factory=dict)
+    # im Knoten gespeicherte Einstellungen (ab Firmware 2.12.0), None = nicht gelesen
+    settings: dict[str, Any] | None = None
 
     def entity_id(self, key: str) -> str | None:
         """Entity-ID der Knoten-Entität ``key`` oder None."""
@@ -162,28 +171,50 @@ class Node:
         """Busrolle (Text der Firmware)."""
         return self.value(hass, "role")
 
-    def floor_label(self, hass: HomeAssistant) -> str | None:
-        """Stockwerk, wie es der Knoten meldet; None, wenn er (noch) an keinem Bus teilnimmt.
+    def zone_label(self, hass: HomeAssistant) -> str | None:
+        """Name der Zone am Bus; None, wenn der Knoten (noch) an keinem Bus teilnimmt.
 
-        Ohne Adresse zählt das Stockwerk nicht: es steht dann noch auf der Vorgabe der Firmware.
+        Ohne Adresse zählt die Zone nicht: sie steht dann noch auf der Vorgabe der Firmware.
         """
         if not self.available(hass) or self.unconfigured(hass):
             return None
-        return self.value(hass, "floor")
+        if self.settings is not None:
+            return zone_label(self.settings)
+        if self.has_settings(hass):
+            return None  # Einstellungen noch nicht gelesen
+        return self.value(hass, "zone")
 
-    def floor_key(self, hass: HomeAssistant) -> str | None:
-        """Stockwerk als Schlüssel (z. B. "stockwerk_3" für "Stockwerk 3") oder None."""
-        label = self.floor_label(hass)
+    def zone_key(self, hass: HomeAssistant) -> str | None:
+        """Schlüssel der Zone in unique_ids oder None.
+
+        Ab Firmware 2.12.0 aus der Kennung am Bus, damit Umbenennen nichts an den Entitäten ändert; die
+        Zonen 0 und 1 behalten ihre Schlüssel aus der Zeit davor.
+        """
+        label = self.zone_label(hass)
         if label is None:
             return None
+        if self.settings is not None:
+            zone = int(self.settings.get("zone", 0))
+            label = DEFAULT_ZONES.get(zone, f"Zone {zone}")
         key = slugify(label)
         return f"floor_{key}" if key == HOUSE_SCOPE else key
 
-    def floor_order(self, hass: HomeAssistant) -> int:
-        """Platz des Stockwerks in der Auswahl der Firmware (Reihenfolge der Anzeige)."""
-        state = self.state(hass, "floor")
+    def zone_order(self, hass: HomeAssistant) -> int:
+        """Platz der Zone: Kennung am Bus bzw. Platz in der Auswahl der Firmware (vor 2.12.0)."""
+        if self.settings is not None:
+            return int(self.settings.get("zone", 0))
+        state = self.state(hass, "zone")
         options = list(state.attributes.get("options") or []) if state else []
         return options.index(state.state) if state and state.state in options else len(options)
+
+    def has_settings(self, hass: HomeAssistant) -> bool:
+        """Firmware ab 2.12.0: Einstellungen liegen im Knoten und werden über Aktionen gelesen."""
+        return (self.version(hass) or (0,)) >= (parse_version(SETTINGS_FIRMWARE) or ())
+
+    def address(self, hass: HomeAssistant) -> int | None:
+        """Adresse am Bus, 0 = nicht eingerichtet."""
+        value = self.settings.get("adresse") if self.settings is not None else self.number(hass, "address")
+        return None if value is None else int(value)
 
     def version(self, hass: HomeAssistant) -> tuple[int, int, int] | None:
         """Firmwareversion (aus "Konfiguration", sonst aus dem Geräteregister)."""
@@ -276,6 +307,9 @@ def _map_entities(entries: list[er.RegistryEntry]) -> dict[str, str]:
         entity_id = by_uid.get((esp_type, name)) or by_name.get((domain, name))
         if entity_id is not None:
             result[key] = entity_id
+    for key, uid in NEWER_ENTITIES.items():
+        if uid in by_uid:
+            result[key] = by_uid[uid]
     return result
 
 
@@ -340,6 +374,21 @@ def discover_nodes(hass: HomeAssistant) -> dict[str, Node]:
             node.esphome_name = hostname
         nodes[mac] = node
     return nodes
+
+
+def zone_label(settings: dict[str, Any]) -> str:
+    """Name der Zone aus den Einstellungen eines Knotens, wie ihn der Knoten anzeigt."""
+    zone = int(settings.get("zone", 0))
+    return settings.get("zone_name") or DEFAULT_ZONES.get(zone, f"Zone {zone}")
+
+
+def floor_overview(hass: HomeAssistant, area_id: str | None) -> dict[str, Any] | None:
+    """Stockwerk (Etage) des Bereichs in Home Assistant; hat nichts mit der Zone am Bus zu tun."""
+    if area_id is None or (area := ar.async_get(hass).async_get_area(area_id)) is None:
+        return None
+    if area.floor_id is None or (floor := fr.async_get(hass).async_get_floor(area.floor_id)) is None:
+        return None
+    return {"id": floor.floor_id, "name": floor.name, "level": floor.level}
 
 
 def area_name(hass: HomeAssistant, area_id: str | None) -> str | None:

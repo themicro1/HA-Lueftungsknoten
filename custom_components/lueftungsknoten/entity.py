@@ -28,7 +28,7 @@ def house_device(hub: LueftungsHub) -> dict[str, Any]:
 
 
 def async_register_house(hub: LueftungsHub) -> None:
-    """Gerät "Haus" anlegen, bevor Stockwerke darauf verweisen."""
+    """Gerät "Haus" anlegen, bevor Zonen darauf verweisen."""
     device = dr.async_get(hub.hass).async_get_or_create(
         config_entry_id=hub.entry.entry_id, **house_device(hub)
     )
@@ -36,34 +36,34 @@ def async_register_house(hub: LueftungsHub) -> None:
 
 
 def _via_house(hub: LueftungsHub) -> dict[str, Any]:
-    """Verweis eines Stockwerks auf das Gerät "Haus"."""
+    """Verweis einer Zone auf das Gerät "Haus"."""
     if _HAS_VIA_DEVICE_ID:
         return {"via_device_id": hub.house_device_id}
     return {"via_device": (DOMAIN, f"{hub.entry.entry_id}_{HOUSE_SCOPE}")}
 
 
 class LueftungsEntity(Entity):
-    """Entität am Gerät "Haus" (floor=None) oder an einem Stockwerk."""
+    """Entität am Gerät "Haus" (zone=None) oder an einer Zone."""
 
     _attr_has_entity_name = True
     _attr_should_poll = False
 
     def __init__(
-        self, hub: LueftungsHub, key: str, floor: str | None = None, floor_name: str | None = None
+        self, hub: LueftungsHub, key: str, zone: str | None = None, zone_name: str | None = None
     ) -> None:
-        """Entität für ``key`` (Übersetzungsschlüssel); ``floor_name`` = Name des Stockwerks am Gerät."""
+        """Entität für ``key`` (Übersetzungsschlüssel); ``zone_name`` = Name der Zone am Gerät."""
         self.hub = hub
-        self.floor = floor
+        self.zone = zone
         self._attr_translation_key = key
-        scope = floor or HOUSE_SCOPE
+        scope = zone or HOUSE_SCOPE
         self._attr_unique_id = f"{hub.entry.entry_id}_{scope}_{key}"
-        if floor is None:
+        if zone is None:
             self._attr_device_info = DeviceInfo(**house_device(hub))
         else:
             self._attr_device_info = DeviceInfo(
-                identifiers={(DOMAIN, f"{hub.entry.entry_id}_{floor}")},
-                translation_key="floor",
-                translation_placeholders={"floor": floor_name or floor},
+                identifiers={(DOMAIN, f"{hub.entry.entry_id}_{zone}")},
+                translation_key="zone",
+                translation_placeholders={"zone": zone_name or zone},
                 entry_type=DeviceEntryType.SERVICE,
                 manufacturer="Lüftungsknoten",
                 model="Bus",

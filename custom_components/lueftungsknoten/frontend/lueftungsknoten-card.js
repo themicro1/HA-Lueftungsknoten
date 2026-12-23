@@ -7,14 +7,16 @@
  * aus hass.states. Keine Abhängigkeiten, kein Build-Schritt.
  */
 
-const CARD_VERSION = "0.6.0";
+const CARD_VERSION = "0.7.0";
 
 const TEXT = {
   de: {
     title: "Lüftung",
     not_loaded: "Integration Lüftungsknoten ist nicht eingerichtet.",
     no_nodes: "Keine Knoten gefunden.",
-    unassigned: "Ohne Stockwerk",
+    no_floor: "Ohne Stockwerk",
+    no_zone: "Ohne Zone",
+    zone: "Zone {n}",
     coordinator: "Koordinator",
     participants: "Teilnehmer",
     balance: "Luftbilanz",
@@ -75,7 +77,9 @@ const TEXT = {
     title: "Ventilation",
     not_loaded: "The Lüftungsknoten integration is not set up.",
     no_nodes: "No nodes found.",
-    unassigned: "No floor",
+    no_floor: "No floor",
+    no_zone: "No zone",
+    zone: "Zone {n}",
     coordinator: "Coordinator",
     participants: "Participants",
     balance: "Air balance",
@@ -125,8 +129,8 @@ const TEXT = {
     boost: "Boost",
     form: { node: "Node (e.g. D 4), empty = selection", title: "Title", show_history: "Show history", show_controls: "Show controls", hours: "Hours of history", show_room: "Show room values", details: "Show technical details" },
     phase: "Phase",
-    // Nur Übersetzung bekannter Namen; alle anderen Stockwerke erscheinen, wie der Knoten sie meldet
-    floor: { unten: "Lower floor", oben: "Upper floor" },
+    // Nur die Vorgaben der Firmware; eigene Zonennamen erscheinen, wie der Knoten sie meldet
+    zones: { Unten: "Lower", Oben: "Upper" },
     warnings: {
       offline: "not connected",
       firmware_old: "firmware < 2.10.0",
@@ -146,7 +150,7 @@ const INFO_WARNINGS = new Set(["firmware_old"]);
 const esc = (value) =>
   String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
-const floorName = (floor, t) => t.floor?.[floor.key] || floor.name;
+const zoneName = (zone, t) => fill(t.zone, { n: t.zones?.[zone.name] || zone.name });
 
 const configForm = (schema) => ({
   schema,
@@ -297,7 +301,41 @@ class LueftungsBase extends HTMLElement {
 
   _nodes() {
     if (!this._overview) return [];
-    return [...this._overview.floors.flatMap((f) => f.nodes), ...(this._overview.unassigned || [])];
+    return [...this._overview.zones.flatMap((z) => z.nodes), ...(this._overview.unassigned || [])];
+  }
+
+  /**
+   * Knoten je Stockwerk aus Home Assistant (Bereich des Geräts), oben zuerst. Hat kein Knoten ein Stockwerk, je Zone
+   * am Bus. ``zones``: Zonen der Knoten in der Gruppe; eine Zone kann über mehrere Stockwerke gehen.
+   */
+  _groups(t, wanted) {
+    const matches = (n) => {
+      const zone = this._overview.zones.find((z) => z.key === n.zone);
+      return !wanted || [n.floor?.id, n.floor?.name, zone?.key, zone?.name].some((v) => v && wanted.includes(v));
+    };
+    const all = this._nodes();
+    const nodes = all.filter(matches);
+    const zonesOf = (list) => this._overview.zones.filter((z) => list.some((n) => n.zone === z.key));
+    if (!all.some((n) => n.floor)) {
+      const groups = zonesOf(nodes).map((z) => ({ name: zoneName(z, t), nodes: nodes.filter((n) => n.zone === z.key), zones: [z] }));
+      return { groups, rest: { name: t.no_zone, nodes: nodes.filter((n) => !n.zone), zones: [] }, byZone: true };
+    }
+    const floors = new Map(nodes.filter((n) => n.floor).map((n) => [n.floor.id, n.floor]));
+    const level = (f) => f.level ?? -Infinity;
+    const groups = [...floors.values()]
+      .sort((a, b) => (level(a) === level(b) ? a.name.localeCompare(b.name) : level(b) > level(a) ? 1 : -1))
+      .map((f) => {
+        const list = nodes.filter((n) => n.floor?.id === f.id);
+        return { name: f.name, nodes: list, zones: zonesOf(list) };
+      });
+    const rest = nodes.filter((n) => !n.floor);
+    return { groups, rest: { name: t.no_floor, nodes: rest, zones: zonesOf(rest) }, byZone: false };
+  }
+
+  _zoneWarnings(group, t) {
+    return [...new Set(group.zones.flatMap((z) => z.warnings || []))]
+      .map((w) => `<span class="chip warn">${esc(t.warnings[w] || w)}</span>`)
+      .join("");
   }
 
   getCardSize() {
@@ -512,7 +550,7 @@ class LueftungsBase extends HTMLElement {
 /** Kompakte Liste: eine Zeile je Knoten. */
 class LueftungsknotenCard extends LueftungsBase {
   static get defaults() {
-    // floors: Namen oder Schlüssel, z. B. ["Oben"]; ohne Angabe alle
+    // floors: Stockwerke aus Home Assistant oder Zonen, z. B. ["Obergeschoss"]; ohne Angabe alle
     return { title: undefined, floors: undefined, show_room: true, show_hrv: true, details: false };
   }
 
@@ -558,10 +596,10 @@ class LueftungsknotenCard extends LueftungsBase {
       </button>`;
   }
 
-  _floorInfo(floor, t) {
-    const e = floor.entities || {};
-    const info = [];
-    const coord = floor.nodes.find((n) => n.mac === floor.coordinator);
+  _zoneInfo(zone, t, named) {
+    const e = zone.entities || {};
+    const info = named ? [zoneName(zone, t)] : [];
+    const coord = zone.nodes.find((n) => n.mac === zone.coordinator);
     if (coord) info.push(`${t.coordinator} ${coord.short_name || coord.name}`);
     const parts = this._num(e.participants);
     if (parts !== undefined) info.push(`${t.participants} ${parts}`);
@@ -573,23 +611,20 @@ class LueftungsknotenCard extends LueftungsBase {
   }
 
   _body(t) {
-    const wanted = this._config.floors;
-    const floors = this._overview.floors.filter((f) => !wanted || wanted.includes(f.key) || wanted.includes(f.name));
-    const unassigned = wanted ? [] : this._overview.unassigned || [];
-    const nodes = [...floors.flatMap((f) => f.nodes), ...unassigned];
+    const { groups, rest, byZone } = this._groups(t, this._config.floors);
+    const nodes = [...groups.flatMap((g) => g.nodes), ...rest.nodes];
     const title = this._title(t);
-    const heads = floors.length > 1 || this._config.details;
-    const block = (floor) => {
-      const warnings = (floor.warnings || []).map((w) => `<span class="chip warn">${esc(t.warnings[w] || w)}</span>`).join("");
-      const info = this._config.details ? this._floorInfo(floor, t) : "";
+    const heads = groups.length > 1 || this._config.details;
+    const block = (group) => {
+      const warnings = this._zoneWarnings(group, t);
+      const info = this._config.details ? group.zones.map((z) => this._zoneInfo(z, t, !byZone)) : [];
       const head =
         heads || warnings
-          ? `<div class="list-floor"><span class="name">${esc(floorName(floor, t))}</span>${info ? `<span class="small">${esc(info)}</span>` : ""}${warnings}</div>`
+          ? `<div class="list-floor"><span class="name">${esc(group.name)}</span>${info.map((text) => `<span class="small">${esc(text)}</span>`).join("")}${warnings}</div>`
           : "";
-      return head + floor.nodes.map((n) => this._row(n, t)).join("");
+      return head + group.nodes.map((n) => this._row(n, t)).join("");
     };
-    let rows = floors.map(block).join("");
-    if (unassigned.length) rows += block({ name: heads ? t.unassigned : "", nodes: unassigned, warnings: [] });
+    const rows = [...groups, ...(rest.nodes.length ? [rest] : [])].map(block).join("");
     return `${title ? `<div class="list-head"><h1>${esc(title)}</h1><span class="sub">${esc(fill(t.connected, { a: nodes.filter((n) => n.available).length, n: nodes.length }))}</span></div>` : ""}
       ${rows || `<div class="empty">${esc(t.no_nodes)}</div>`}`;
   }
@@ -859,7 +894,7 @@ class LueftungsknotenAirflowCard extends LueftungsAirflowBase {
   }
 }
 
-/** Haus im Schnitt: Stockwerke aus den Knoten, beliebig viele. */
+/** Haus im Schnitt: Stockwerke aus Home Assistant (sonst Zonen), beliebig viele. */
 class LueftungsknotenHouseCard extends LueftungsAirflowBase {
   static get defaults() {
     return { title: undefined, show_history: true, show_controls: true, hours: 24 };
@@ -875,7 +910,7 @@ class LueftungsknotenHouseCard extends LueftungsAirflowBase {
   }
 
   getCardSize() {
-    return 4 + 3 * (this._overview?.floors.length || 1);
+    return 4 + 3 * ((this._overview && this._groups(TEXT.en).groups.length) || 1);
   }
 
   _cell(node, t) {
@@ -897,17 +932,18 @@ class LueftungsknotenHouseCard extends LueftungsAirflowBase {
       ${this._chips(node, t)}</button>`;
   }
 
-  _floor(floor, t) {
-    const balance = this._num(floor.entities?.air_balance);
-    const rounded = balance === undefined ? undefined : Math.round(balance);
-    let info = "";
-    if (rounded !== undefined) {
-      const text = rounded === 0 ? t.balance_even : fill(rounded > 0 ? t.balance_in : t.balance_out, { p: Math.abs(rounded) });
-      const end = 50 + Math.max(-100, Math.min(100, rounded)) / 2;
-      info = `<span class="small">${esc(text)}</span><span class="balance" aria-hidden="true"><b style="left:${Math.min(50, end)}%;width:${Math.abs(end - 50)}%"></b><i></i></span>`;
-    }
-    const warnings = (floor.warnings || []).map((w) => `<span class="chip warn">${esc(t.warnings[w] || w)}</span>`).join("");
-    return `<div class="floor"><div class="floor-head"><h2>${esc(floorName(floor, t))}</h2>${warnings}${info}</div><div class="cells">${floor.nodes.map((n) => this._cell(n, t)).join("")}</div></div>`;
+  _balance(zone, t, named) {
+    const balance = this._num(zone.entities?.air_balance);
+    if (balance === undefined) return "";
+    const rounded = Math.round(balance);
+    const text = rounded === 0 ? t.balance_even : fill(rounded > 0 ? t.balance_in : t.balance_out, { p: Math.abs(rounded) });
+    const end = 50 + Math.max(-100, Math.min(100, rounded)) / 2;
+    return `<span class="small">${esc(named ? `${zoneName(zone, t)}: ${text}` : text)}</span><span class="balance" aria-hidden="true"><b style="left:${Math.min(50, end)}%;width:${Math.abs(end - 50)}%"></b><i></i></span>`;
+  }
+
+  _floor(group, t, named) {
+    const info = group.zones.map((z) => this._balance(z, t, named)).join("");
+    return `<div class="floor"><div class="floor-head"><h2>${esc(group.name)}</h2>${this._zoneWarnings(group, t)}${info}</div><div class="cells">${group.nodes.map((n) => this._cell(n, t)).join("")}</div></div>`;
   }
 
   _body(t) {
@@ -923,13 +959,14 @@ class LueftungsknotenHouseCard extends LueftungsAirflowBase {
     const outside = [];
     if (temperature !== undefined) outside.push([t.outside, `${this._number(temperature, 1)} °C`]);
     if (humidity !== undefined) outside.push([t.humidity, `${this._number(humidity)} %`]);
-    const floors = this._overview.floors.map((f) => this._floor(f, t)).join("");
-    const unassigned = this._overview.unassigned || [];
+    const { groups, rest, byZone } = this._groups(t);
+    // Luftbilanz gilt für die Zone am Bus; bei mehreren Zonen steht dabei, für welche
+    const floors = groups.map((g) => this._floor(g, t, !byZone && this._overview.zones.length > 1)).join("");
     return `<div class="house">
       <div class="house-head"><div>${title ? `<h1>${esc(title)}</h1>` : ""}<div class="sub">${esc(fill(t.connected_long, { a: nodes.filter((n) => n.available).length, n: nodes.length }))}</div></div>
         ${outside.length ? `<div class="outside">${outside.map(([k, v]) => `<div><div class="small">${esc(k)}</div><div class="value">${esc(v)}</div></div>`).join("")}</div>` : ""}</div>
       ${floors ? `<div><svg class="roof" viewBox="0 0 800 70" preserveAspectRatio="none" aria-hidden="true"><polygon points="0,70 400,4 800,70" fill="var(--lk-wall)"></polygon></svg><div class="walls">${floors}</div><div class="ground"></div></div>` : ""}
-      ${unassigned.length ? `<div><h2>${esc(t.unassigned)}</h2><div class="cells tray">${unassigned.map((n) => this._cell(n, t)).join("")}</div></div>` : ""}
+      ${rest.nodes.length ? `<div><h2>${esc(rest.name)}</h2>${this._zoneWarnings(rest, t)}<div class="cells tray">${rest.nodes.map((n) => this._cell(n, t)).join("")}</div></div>` : ""}
       ${nodes.length ? "" : `<div class="empty">${esc(t.no_nodes)}</div>`}</div>`;
   }
 

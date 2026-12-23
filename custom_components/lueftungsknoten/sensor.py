@@ -1,4 +1,4 @@
-"""Sensoren: Hausübersicht und je Stockwerk Koordinator, Luftbilanz, Teilnehmer, Stärke."""
+"""Sensoren: Hausübersicht und je Zone Koordinator, Luftbilanz, Teilnehmer, Stärke."""
 
 from __future__ import annotations
 
@@ -25,15 +25,15 @@ if TYPE_CHECKING:
 
 
 @dataclass(frozen=True, kw_only=True)
-class FloorSensorDescription(SensorEntityDescription):
-    """Wert aus dem Koordinator des Stockwerks."""
+class ZoneSensorDescription(SensorEntityDescription):
+    """Wert aus dem Koordinator der Zone."""
 
     node_key: str | None = None
 
 
-FLOOR_SENSORS: tuple[FloorSensorDescription, ...] = (
-    FloorSensorDescription(key="coordinator", translation_key="coordinator"),
-    FloorSensorDescription(
+ZONE_SENSORS: tuple[ZoneSensorDescription, ...] = (
+    ZoneSensorDescription(key="coordinator", translation_key="coordinator"),
+    ZoneSensorDescription(
         key="air_balance",
         translation_key="air_balance",
         node_key="air_balance",
@@ -41,13 +41,13 @@ FLOOR_SENSORS: tuple[FloorSensorDescription, ...] = (
         state_class=SensorStateClass.MEASUREMENT,
         suggested_display_precision=0,
     ),
-    FloorSensorDescription(
+    ZoneSensorDescription(
         key="participants",
         translation_key="participants",
         node_key="participants",
         state_class=SensorStateClass.MEASUREMENT,
     ),
-    FloorSensorDescription(
+    ZoneSensorDescription(
         key="floor_strength",
         translation_key="floor_strength",
         node_key="floor_strength",
@@ -67,14 +67,14 @@ async def async_setup_entry(
     async_add_entities([NodesSensor(hub), LastSendSensor(hub)])
 
     @callback
-    def add_floors(floors: dict[str, str]) -> None:
+    def add_zones(zones: dict[str, str]) -> None:
         async_add_entities(
-            FloorSensor(hub, floor, name, description)
-            for floor, name in floors.items()
-            for description in FLOOR_SENSORS
+            ZoneSensor(hub, zone, name, description)
+            for zone, name in zones.items()
+            for description in ZONE_SENSORS
         )
 
-    entry.async_on_unload(hub.async_track_floors(add_floors))
+    entry.async_on_unload(hub.async_track_zones(add_zones))
 
 
 class NodesSensor(LueftungsEntity, SensorEntity):
@@ -104,7 +104,7 @@ class NodesSensor(LueftungsEntity, SensorEntity):
                     "name": n.name,
                     "version": n.version_text(hass),
                     "busrolle": n.role(hass),
-                    "stockwerk": n.value(hass, "floor"),
+                    "zone": n.zone_label(hass),
                 }
                 for n in sorted(self.hub.nodes.values(), key=lambda n: n.name)
             ],
@@ -127,29 +127,29 @@ class LastSendSensor(LueftungsEntity, SensorEntity):
         return self.hub.last_send
 
 
-class FloorSensor(LueftungsEntity, SensorEntity):
-    """Wert eines Stockwerks, gelesen vom aktuellen Koordinator."""
+class ZoneSensor(LueftungsEntity, SensorEntity):
+    """Wert einer Zone, gelesen vom aktuellen Koordinator."""
 
-    entity_description: FloorSensorDescription
+    entity_description: ZoneSensorDescription
 
     def __init__(
-        self, hub: LueftungsHub, floor: str, floor_name: str, description: FloorSensorDescription
+        self, hub: LueftungsHub, zone: str, zone_name: str, description: ZoneSensorDescription
     ) -> None:
-        """Sensor am Gerät des Stockwerks."""
-        super().__init__(hub, description.key, floor, floor_name)
+        """Sensor am Gerät der Zone."""
+        super().__init__(hub, description.key, zone, zone_name)
         self.entity_description = description
-        assert self.floor is not None
-        self._floor: str = self.floor
+        assert self.zone is not None
+        self._zone: str = self.zone
 
     @property
     def available(self) -> bool:
         """Nur mit Koordinator."""
-        return self.hub.coordinator(self._floor) is not None
+        return self.hub.coordinator(self._zone) is not None
 
     @property
     def native_value(self) -> str | float | None:
         """Wert des Koordinators."""
-        coordinator = self.hub.coordinator(self._floor)
+        coordinator = self.hub.coordinator(self._zone)
         if coordinator is None:
             return None
         if self.entity_description.node_key is None:
@@ -161,5 +161,5 @@ class FloorSensor(LueftungsEntity, SensorEntity):
         """Beim Koordinator-Sensor: Busrolle."""
         if self.entity_description.node_key is not None:
             return None
-        coordinator = self.hub.coordinator(self._floor)
+        coordinator = self.hub.coordinator(self._zone)
         return {"busrolle": coordinator.role(self.hub.hass) if coordinator else None}

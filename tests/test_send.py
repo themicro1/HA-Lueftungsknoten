@@ -28,7 +28,7 @@ async def test_outdoor_only_to_coordinators(hass: HomeAssistant) -> None:
     hass.states.async_set("sensor.outdoor_rh", "81")
     coord = add_node(hass, "x-1-lueftung-000001", MAC_A, role="Koordinator")
     member = add_node(hass, "x-2-lueftung-000002", MAC_B, role="Teilnehmer")
-    alone = add_node(hass, "x-3-lueftung-000003", MAC_C, role="Allein (Notbetrieb)", floor="Oben")
+    alone = add_node(hass, "x-3-lueftung-000003", MAC_C, role="Allein (Notbetrieb)", zone="Oben")
     await setup_integration(hass)
 
     assert calls_of(coord, "aussenluft") == [{"temperatur": 3.46, "feuchte": 81.0}]
