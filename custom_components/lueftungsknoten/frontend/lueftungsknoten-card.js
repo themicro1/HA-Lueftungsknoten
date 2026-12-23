@@ -3,11 +3,12 @@
  *   lueftungsknoten-card          kompakte Liste, eine Zeile je Knoten
  *   lueftungsknoten-house-card    Haus im Schnitt mit allen Stockwerken, Klick öffnet den Luftweg des Knotens
  *   lueftungsknoten-airflow-card  Luftweg eines Knotens: Wand, Wärmespeicher, Temperaturen, Verlauf, Bedienung
+ *   lueftungsknoten-diagnose-card Livewerte und Diagnosepuffer eines Knotens (nur für Administratoren)
  * Struktur (welcher Knoten, welche Entität) kommt per Websocket "lueftungsknoten/subscribe", die Werte direkt
  * aus hass.states. Keine Abhängigkeiten, kein Build-Schritt.
  */
 
-const CARD_VERSION = "0.8.1";
+const CARD_VERSION = "0.9.0";
 
 const TEXT = {
   de: {
@@ -61,6 +62,49 @@ const TEXT = {
     boost: "Boost",
     form: { node: "Knoten (z. B. D 4), leer = Auswahl", title: "Titel", show_history: "Verlauf zeigen", show_controls: "Bedienung zeigen", hours: "Stunden im Verlauf", show_room: "Raumwerte zeigen", details: "Technische Einzelheiten zeigen" },
     phase: "Phase",
+    diag: {
+      title: "Diagnose",
+      admin: "Diagnosedaten sehen nur Administratoren.",
+      firmware: "Diese Firmware hat keine Diagnose auf Abruf (ab 2.11.0).",
+      offline: "Der Knoten ist nicht verbunden.",
+      loading: "Verlauf wird vom Knoten gelesen …",
+      failed: "Der Knoten hat nicht geantwortet, nächster Versuch gleich.",
+      empty: "Noch keine Daten in diesem Zeitraum",
+      since: "Der Knoten hält höchstens 24 Stunden, nach einem Neustart beginnt der Verlauf neu.",
+      range: "Zeitraum",
+      band: "Fläche: kleinster bis größter Wert, Linie: Mittel",
+      fan: "Lüfter {n}",
+      inside: "innen",
+      outside: "außen",
+      hrv: "Wärmerückgewinnung",
+      now: "Jetzt",
+      direction: "Richtung",
+      airflow: "Luftstrom",
+      need: "Wechselbedarf",
+      stage: "Richtungswechsel",
+      status: "Stand",
+      running: "Phase läuft seit",
+      last: "Letzte Phase",
+      cycle: "Letzter Zyklus",
+      signal: "Signal",
+      quality: "Linkqualität",
+      neighbors: "Router-Nachbarn",
+      retries: "Wiederholungen",
+      busy: "Kanal belegt",
+      strength: "Stärke",
+      temperature: "Temperaturen Lüfter {n} in °C",
+      power: "Stärke und Luftstrom in %",
+      need_chart: "Wechselbedarf in % (ab 100 kann, ab 200 muss die Richtung wechseln)",
+      phases: "Dauer der Phasen in s",
+      hrv_chart: "Wärmerückgewinnung je Phase in %",
+      signal_chart: "Thread-Signal in dBm",
+      radio_chart: "Thread: Wiederholungen und Kanalbelegung in %",
+      table_show: "Letzte Phasen als Tabelle",
+      table_hide: "Tabelle schließen",
+      columns: ["Ende", "Lüfter", "Richtung", "Dauer", "WRG", "Zuluft", "Außenluft", "Raum"],
+      stages: {},
+      directions: { Zuluft: "Zuluft", Abluft: "Abluft", Aus: "Aus" },
+    },
     warnings: {
       offline: "nicht verbunden",
       firmware_old: "Firmware < 2.10.0",
@@ -131,6 +175,49 @@ const TEXT = {
     phase: "Phase",
     // Nur die Vorgaben der Firmware; eigene Zonennamen erscheinen, wie der Knoten sie meldet
     zones: { Unten: "Lower", Oben: "Upper" },
+    diag: {
+      title: "Diagnostics",
+      admin: "Only administrators can see diagnostic data.",
+      firmware: "This firmware has no diagnostics on demand (2.11.0 or later).",
+      offline: "The node is not connected.",
+      loading: "Reading the history from the node …",
+      failed: "The node did not answer, trying again shortly.",
+      empty: "No data in this period yet",
+      since: "The node keeps up to 24 hours; the history starts over after a restart.",
+      range: "Period",
+      band: "Area: lowest to highest value, line: mean",
+      fan: "Fan {n}",
+      inside: "inside",
+      outside: "outside",
+      hrv: "Heat recovery",
+      now: "Now",
+      direction: "Direction",
+      airflow: "Airflow",
+      need: "Need to switch",
+      stage: "Direction change",
+      status: "Status",
+      running: "Phase running for",
+      last: "Last phase",
+      cycle: "Last cycle",
+      signal: "Signal",
+      quality: "Link quality",
+      neighbors: "Router neighbors",
+      retries: "Retries",
+      busy: "Channel busy",
+      strength: "Strength",
+      temperature: "Temperatures fan {n} in °C",
+      power: "Strength and airflow in %",
+      need_chart: "Need to switch in % (from 100 the direction may, from 200 it must change)",
+      phases: "Length of the phases in s",
+      hrv_chart: "Heat recovery per phase in %",
+      signal_chart: "Thread signal in dBm",
+      radio_chart: "Thread: retries and channel use in %",
+      table_show: "Latest phases as a table",
+      table_hide: "Close table",
+      columns: ["End", "Fan", "Direction", "Length", "HRV", "Supply", "Outdoor", "Room"],
+      stages: { aus: "off", Erkennen: "identify", Abtauen: "defrosting", fest: "fixed", wechselt: "changing", "lange Phase": "long phase", "noch nicht": "not yet", kann: "may", muss: "must" },
+      directions: { Zuluft: "Supply", Abluft: "Exhaust", Aus: "Off" },
+    },
     warnings: {
       offline: "not connected",
       firmware_old: "firmware < 2.10.0",
@@ -236,6 +323,27 @@ const STYLES = `
   .cell-head { display: flex; align-items: center; gap: 12px; width: 100%; }
   .values { display: flex; flex-wrap: wrap; gap: 8px 22px; }
   .values > span { display: flex; flex-direction: column; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 12px 16px; margin-top: 6px; }
+  .tiles > div { min-width: 0; }
+  .tiles .value { white-space: normal; font-size: 16px; }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .bar .mode { min-width: 60px; }
+  .charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 20px 24px; }
+  .plot { position: relative; touch-action: pan-y; }
+  .plot:focus-visible { outline: 2px solid var(--lk-cold); outline-offset: 2px; }
+  .legend i.line { height: 3px; }
+  .legend i.dash { height: 0; width: 12px; border-top: 3px dashed; background: none; }
+  .cross { position: absolute; top: 5%; bottom: 14%; width: 1px; background: var(--secondary-text-color); pointer-events: none; }
+  .tip { position: absolute; top: 0; z-index: 1; padding: 6px 10px; border-radius: 8px; font-size: 12px; white-space: nowrap; pointer-events: none;
+    background: var(--lk-card); border: 1px solid var(--divider-color); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25); }
+  .tip div { display: flex; align-items: center; gap: 6px; }
+  .tip i { width: 10px; height: 3px; }
+  .tip b { font-weight: 500; }
+  .table { overflow-x: auto; margin-top: 8px; }
+  .table table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+  .table th, .table td { padding: 6px 8px; text-align: right; white-space: nowrap; border-top: 1px solid var(--divider-color); }
+  .table th { font-weight: 500; color: var(--secondary-text-color); border-top: 0; }
+  .table th:nth-child(-n+3), .table td:nth-child(-n+3) { text-align: left; }
   .tray { gap: 8px; margin-top: 8px; background: none; }
   .tray .cell { flex: 1 1 140px; padding: 10px 12px; border: 1px dashed var(--secondary-text-color); border-radius: 10px; }
 `;
@@ -518,6 +626,23 @@ class LueftungsBase extends HTMLElement {
     return `<svg class="fan" width="${size}" height="${size}" viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="19" fill="none" stroke="var(--divider-color)" stroke-width="4"></circle>${ring}${blades}</svg>`;
   }
 
+  /** Knoten aus der Kartenkonfiguration, sonst Auswahl oben auf der Karte (data-action="select"). */
+  _pick(t) {
+    const nodes = this._nodes();
+    const wanted = this._config.node;
+    if (wanted) {
+      const key = String(wanted).toLowerCase();
+      const node = nodes.find((n) => [n.short_name, n.name, n.mac].some((v) => String(v ?? "").toLowerCase() === key));
+      return { node, tabs: "", message: `<div class="empty">${esc(fill(t.node_missing, { n: wanted }))}</div>` };
+    }
+    const node = nodes.find((n) => n.mac === this._selected) || nodes.find((n) => n.available) || nodes[0];
+    const tabs =
+      nodes.length > 1
+        ? `<div class="tabs">${nodes.map((n) => `<button type="button" class="mode ${n === node ? "active" : ""}" aria-pressed="${n === node}" data-action="select" data-key="tab-${esc(n.mac)}" data-value="${esc(n.mac)}">${esc(n.short_name || n.name)}</button>`).join("")}</div>`
+        : "";
+    return { node, tabs, message: `<div class="empty">${esc(t.no_nodes)}</div>` };
+  }
+
   // Unterklassen: _body(t) liefert HTML, _action(name, element) reagiert auf data-action
   _title(t) {
     return this._config.title ?? t.title;
@@ -540,7 +665,11 @@ class LueftungsBase extends HTMLElement {
       el.addEventListener("click", () => this._action(el.dataset.action, el));
     });
     if (focus) this.shadowRoot.querySelector(`[data-key="${CSS.escape(focus)}"]`)?.focus();
+    this._rendered();
   }
+
+  /** Nach jedem Neuaufbau; Unterklassen hängen hier eigene Zuhörer an. */
+  _rendered() {}
 
   _action(name, el) {
     if (name === "info") this._moreInfo(el.dataset.entity);
@@ -870,19 +999,8 @@ class LueftungsknotenAirflowCard extends LueftungsAirflowBase {
   }
 
   _body(t) {
-    const nodes = this._nodes();
-    const wanted = this._config.node;
-    if (wanted) {
-      const key = String(wanted).toLowerCase();
-      const node = nodes.find((n) => [n.short_name, n.name, n.mac].some((v) => String(v ?? "").toLowerCase() === key));
-      return node ? this._airflow(node, t) : `<div class="empty">${esc(fill(t.node_missing, { n: wanted }))}</div>`;
-    }
-    const node = nodes.find((n) => n.mac === this._selected) || nodes.find((n) => n.available) || nodes[0];
-    if (!node) return `<div class="empty">${esc(t.no_nodes)}</div>`;
-    const tabs =
-      nodes.length > 1
-        ? `<div class="tabs">${nodes.map((n) => `<button type="button" class="mode ${n === node ? "active" : ""}" aria-pressed="${n === node}" data-action="select" data-key="tab-${esc(n.mac)}" data-value="${esc(n.mac)}">${esc(n.short_name || n.name)}</button>`).join("")}</div>`
-        : "";
+    const { node, tabs, message } = this._pick(t);
+    if (!node) return message;
     return tabs + this._airflow(node, t);
   }
 
@@ -981,10 +1099,380 @@ class LueftungsknotenHouseCard extends LueftungsAirflowBase {
   }
 }
 
+// Diagnosepuffer: so oft nach neuen Sätzen fragen; alle Teile zusammen sind beim ersten Mal rund 60 kB
+const BUFFER_REFRESH = 60 * 1000;
+const BUFFER_RETRY = 15 * 1000;
+const RANGES = [1, 6, 24];
+// Lücke im Verlauf (ms), ab der die Linie unterbrochen wird
+const GAPS = { verlauf: 120000, phasen: 900000, funk: 900000 };
+const PLOT = { width: 408, height: 150, left: 34, right: 404, top: 8, bottom: 128 };
+
+/** Runde Achsenwerte, die alle Werte einschließen. */
+const axisTicks = (min, max) => {
+  const raw = Math.max(max - min, 1e-6) / 3;
+  const power = 10 ** Math.floor(Math.log10(raw));
+  const step = Math.max([1, 2, 5, 10].find((f) => f * power >= raw) * power, 1);
+  const ticks = [];
+  for (let v = Math.floor(min / step) * step; ; v += step) {
+    ticks.push(v);
+    if (v >= max && ticks.length > 1) return ticks;
+  }
+};
+
+/** Livewerte und Diagnosepuffer eines Knotens; liest nur für Administratoren und nur, solange sie sichtbar ist. */
+class LueftungsknotenDiagnoseCard extends LueftungsBase {
+  constructor() {
+    super();
+    this._buffer = {}; // MAC -> Teil -> { stand, columns, rows: [[ms, …]], at, error }
+  }
+
+  static get defaults() {
+    return { node: undefined, title: undefined, hours: 6 };
+  }
+
+  static getConfigForm() {
+    return configForm([
+      { name: "node", selector: { text: {} } },
+      { name: "title", selector: { text: {} } },
+      { name: "hours", selector: { number: { min: 1, max: 24, mode: "box" } } },
+    ]);
+  }
+
+  getCardSize() {
+    return 14;
+  }
+
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    this._buffer = {};
+    this._hover = undefined;
+  }
+
+  get _hours() {
+    return this._range ?? Math.min(24, Math.max(1, Number(this._config.hours) || 6));
+  }
+
+  _liveWanted() {
+    return { nodes: this._shown ? [this._shown] : [], every: LIVE_REFRESH };
+  }
+
+  _pollLive() {
+    super._pollLive();
+    this._pollBuffer();
+  }
+
+  /** Fehlende Sätze holen, ein Teil nach dem anderen (der Knoten hängt am Funk). */
+  async _pollBuffer() {
+    const node = this._shown;
+    if (this._reading || !node?.live || !node.available || !this._hass?.user?.is_admin) return;
+    if (document.visibilityState === "hidden" || !this.getClientRects().length) return;
+    this._reading = true;
+    try {
+      const parts = (this._buffer[node.mac] ??= {});
+      for (const part of Object.keys(GAPS)) {
+        const old = (parts[part] ??= { rows: [], at: 0 });
+        if (Date.now() - old.at < (old.error ? BUFFER_RETRY : BUFFER_REFRESH)) continue;
+        try {
+          const last = old.last ? { stand: old.stand, after: old.last } : {};
+          const data = await this._hass.callWS({ type: "lueftungsknoten/history", mac: node.mac, part, ...last });
+          const added = data.werte.map(([time, ...values]) => [Date.parse(time), ...values]);
+          const rows = (data.vollstaendig ? [] : old.rows).concat(added).filter((r) => r[0] >= Date.now() - 86400000);
+          parts[part] = { stand: data.stand, columns: data.spalten, rows, last: data.werte.at(-1)?.[0] ?? (data.vollstaendig ? undefined : old.last), at: Date.now() };
+        } catch {
+          parts[part] = { ...old, error: true, at: Date.now() };
+        }
+        this._queueRender();
+        if (this._shown?.mac !== node.mac || !this.isConnected) break;
+      }
+    } finally {
+      this._reading = false;
+    }
+  }
+
+  /** Sätze eines Teils als Reihe [Zeit, Wert]; ``filter`` wählt Sätze aus. */
+  _series(node, part, column, filter) {
+    const data = this._buffer[node.mac]?.[part];
+    const index = data?.columns?.indexOf(column) ?? -1;
+    if (index < 0) return [];
+    return data.rows.filter((r) => typeof r[index] === "number" && (!filter || filter(r, data.columns))).map((r) => [r[0], r[index]]);
+  }
+
+  _clock(time, seconds = false) {
+    const zone = this._hass.locale?.time_zone === "server" ? this._hass.config?.time_zone : undefined;
+    return new Date(time).toLocaleTimeString(this._hass.locale?.language, { hour: "2-digit", minute: "2-digit", ...(seconds ? { second: "2-digit" } : {}), timeZone: zone });
+  }
+
+  /**
+   * Ein Diagramm. Liegen mehrere Werte auf einem Punkt der Zeitachse, zeigt es ihr Mittel als Linie und die Spanne
+   * als Fläche: Bei 24 Stunden wären die Wechsel der Richtung sonst nur ein Balken aus Strichen.
+   */
+  _plot(id, title, part, series, t, { unit = "", digits = 0, min, max } = {}) {
+    const d = t.diag;
+    const span = this._hours * 3600000;
+    const end = this._now;
+    const start = end - span;
+    const bins = Math.min(180, Math.max(60, Math.round(span / 60000)));
+    const width = span / bins;
+    const drawn = series
+      .map((s) => {
+        const slots = new Map();
+        for (const [time, value] of s.data) {
+          if (time < start || time > end) continue;
+          const slot = Math.min(bins - 1, Math.floor((time - start) / width));
+          const b = slots.get(slot);
+          if (b) {
+            b.sum += value;
+            b.n += 1;
+            b.time += time;
+            b.low = Math.min(b.low, value);
+            b.high = Math.max(b.high, value);
+          } else slots.set(slot, { sum: value, n: 1, time, low: value, high: value });
+        }
+        const points = [...slots.entries()].sort((a, b) => a[0] - b[0]).map(([, b]) => ({ time: b.time / b.n, value: b.sum / b.n, low: b.low, high: b.high }));
+        return { ...s, points };
+      })
+      .filter((s) => s.points.length);
+    const head = `<div class="name">${esc(title)}</div>`;
+    if (!drawn.length) return `<div>${head}<div class="sub">${esc(this._buffer[this._shown.mac]?.[part]?.at ? d.empty : "…")}</div></div>`;
+    const all = drawn.flatMap((s) => s.points.flatMap((p) => [p.low, p.high]));
+    const ticks = axisTicks(Math.min(min ?? Infinity, ...all), Math.max(max ?? -Infinity, ...all));
+    const [low, high] = [ticks[0], ticks.at(-1)];
+    const x = (time) => PLOT.left + ((time - start) / span) * (PLOT.right - PLOT.left);
+    const y = (v) => PLOT.bottom - ((v - low) / (high - low)) * (PLOT.bottom - PLOT.top);
+    const at = (time, v) => `${x(time).toFixed(1)} ${y(v).toFixed(1)}`;
+    const grid = ticks
+      .map((v) => `<path d="M${PLOT.left} ${y(v).toFixed(1)}H${PLOT.right}" stroke="var(--divider-color)"></path><text class="axis" x="${PLOT.left - 5}" y="${(y(v) + 4).toFixed(1)}" text-anchor="end">${this._number(v)}</text>`)
+      .join("");
+    const times = [0.125, 0.375, 0.625, 0.875]
+      .map((f) => `<text class="axis" x="${(PLOT.left + f * (PLOT.right - PLOT.left)).toFixed(1)}" y="145" text-anchor="middle">${esc(this._clock(start + f * span))}</text>`)
+      .join("");
+    const gap = Math.max(GAPS[part], 2.5 * width);
+    let band = false;
+    const shapes = drawn.map((s) => {
+      const runs = [];
+      for (const p of s.points) {
+        const run = runs.at(-1);
+        if (run && p.time - run.at(-1).time <= gap) run.push(p);
+        else runs.push([p]);
+      }
+      const dash = s.dash ? ` stroke-dasharray="6 4"` : "";
+      let area = "";
+      let line = "";
+      for (const run of runs) {
+        if (run.length === 1) line += `<circle cx="${x(run[0].time).toFixed(1)}" cy="${y(run[0].value).toFixed(1)}" r="2.5" fill="${s.color}"></circle>`;
+        else line += `<polyline fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"${dash} points="${run.map((p) => at(p.time, p.value)).join(" ")}"></polyline>`;
+        if (run.length > 1 && run.some((p) => p.high > p.low)) {
+          band = true;
+          area += `<polygon fill="${s.color}" opacity=".18" points="${[...run.map((p) => at(p.time, p.high)), ...[...run].reverse().map((p) => at(p.time, p.low))].join(" ")}"></polygon>`;
+        }
+      }
+      return [area, line];
+    });
+    this._plots[id] = { start, span, series: drawn, unit, digits, gap };
+    const keys = series.length > 1 ? drawn.map((s) => `<span><i class="${s.dash ? "dash" : "line"}" style="${s.dash ? "border-color" : "background"}:${s.color}"></i>${esc(s.name)}</span>`) : [];
+    if (band) keys.push(`<span>${esc(d.band)}</span>`);
+    return `<div>${head}<div class="plot" tabindex="0" role="img" aria-label="${esc(title)}" data-plot="${id}" data-key="plot-${id}">
+      <svg class="chart" viewBox="0 0 ${PLOT.width} ${PLOT.height}" aria-hidden="true">${grid}${shapes.map((s) => s[0]).join("")}${shapes.map((s) => s[1]).join("")}${times}</svg></div>
+      ${keys.length ? `<div class="legend">${keys.join("")}</div>` : ""}</div>`;
+  }
+
+  _tiles(title, items) {
+    const shown = items.filter(([, value]) => value !== undefined && value !== null);
+    if (!shown.length) return "";
+    return `<div><div class="name">${esc(title)}</div><div class="tiles">${shown.map(([k, v]) => `<div><div class="small">${esc(k)}</div><div class="value">${esc(v)}</div></div>`).join("")}</div></div>`;
+  }
+
+  _current(node, t, fans) {
+    const d = t.diag;
+    const unit = (key, suffix, digits = 0) => {
+      const v = this._liveNum(node, key);
+      return v === undefined ? undefined : `${this._number(v, digits)} ${suffix}`.trim();
+    };
+    const entity = (key, suffix) => {
+      const v = this._num(node.entities?.[key]);
+      return v === undefined ? undefined : `${this._number(v)} ${suffix}`.trim();
+    };
+    const stage = this._liveValue(node, "switch_stage");
+    return [
+      ...fans.map((i) => {
+        const direction = this._liveValue(node, `direction_${i}`);
+        return this._tiles(fill(d.fan, { n: i }), [
+          [d.direction, d.directions[direction] || direction],
+          [d.inside, unit(`inside_${i}`, "°C", 1)],
+          [d.outside, unit(`outside_${i}`, "°C", 1)],
+          [d.hrv, unit(`hrv_${i}`, "%")],
+        ]);
+      }),
+      this._tiles(d.stage, [
+        [d.status, d.stages[stage] || stage],
+        [d.need, unit("switch_need", "%")],
+        [d.running, unit("phase_duration", "s")],
+        [d.last, unit("last_phase", "s")],
+        [d.cycle, unit("last_cycle", "s")],
+        [d.airflow, unit("airflow", "%")],
+      ]),
+      this._tiles("Thread", [
+        [d.signal, entity("thread_signal", "dBm")],
+        [d.quality, entity("thread_link_quality", "")],
+        [d.neighbors, unit("thread_neighbors", "")],
+        [d.retries, unit("thread_retries", "%", 1)],
+        [d.busy, unit("thread_channel_busy", "%", 1)],
+      ]),
+    ].join("");
+  }
+
+  _table(node, t) {
+    const d = t.diag;
+    const rows = this._buffer[node.mac]?.phasen?.rows || [];
+    if (!rows.length) return "";
+    const button = `<div class="bar"><button type="button" class="mode" aria-expanded="${Boolean(this._open)}" data-action="table" data-key="table">${esc(this._open ? d.table_hide : d.table_show)}</button></div>`;
+    if (!this._open) return `<div>${button}</div>`;
+    const cell = (v, digits, unit) => (typeof v === "number" ? `${this._number(v, digits)} ${unit}` : "–");
+    const body = rows
+      .slice(-30)
+      .reverse()
+      .map(([time, length, fan, direction, hrv, supply, outdoor, room]) =>
+        [this._clock(time, true), fan, d.directions[direction] || direction || "–", cell(length, 0, "s"), cell(hrv, 0, "%"), cell(supply, 1, "°C"), cell(outdoor, 1, "°C"), cell(room, 1, "°C")]
+          .map((v) => `<td>${esc(v)}</td>`)
+          .join(""),
+      )
+      .map((r) => `<tr>${r}</tr>`)
+      .join("");
+    return `<div>${button}<div class="table"><table><thead><tr>${d.columns.map((c) => `<th scope="col">${esc(c)}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table></div></div>`;
+  }
+
+  _charts(node, t, fans) {
+    const d = t.diag;
+    const [cold, warm, aqua] = ["var(--lk-cold)", "var(--lk-warm)", "var(--lk-aqua)"];
+    const fanColor = { 1: cold, 2: aqua };
+    const perFan = (column) =>
+      fans.map((i) => ({ name: fill(d.fan, { n: i }), color: fanColor[i], dash: i === 2, data: this._series(node, "phasen", column, (r, c) => r[c.indexOf("luefter")] === i) }));
+    return [
+      ...fans.map((i) =>
+        this._plot(`temp${i}`, fill(d.temperature, { n: i }), "verlauf", [
+          { name: d.inside, color: warm, data: this._series(node, "verlauf", `luefter_${i}_innen`) },
+          { name: d.outside, color: cold, data: this._series(node, "verlauf", `luefter_${i}_aussen`) },
+        ], t, { unit: "°C", digits: 1 }),
+      ),
+      this._plot("hrv", d.hrv_chart, "phasen", perFan("wrg"), t, { unit: "%", max: 100 }),
+      this._plot("phase", d.phases, "phasen", perFan("dauer"), t, { unit: "s", min: 0 }),
+      this._plot("power", d.power, "verlauf", [
+        { name: d.strength, color: cold, data: this._series(node, "verlauf", "staerke") },
+        { name: d.airflow, color: aqua, dash: true, data: this._series(node, "verlauf", "luftstrom") },
+      ], t, { unit: "%", min: 0, max: 100 }),
+      this._plot("need", d.need_chart, "verlauf", [{ name: d.need, color: cold, data: this._series(node, "verlauf", "wechselbedarf") }], t, { unit: "%", min: 0, max: 200 }),
+      this._plot("signal", d.signal_chart, "funk", [{ name: d.signal, color: cold, data: this._series(node, "funk", "signal") }], t, { unit: "dBm" }),
+      this._plot("radio", d.radio_chart, "funk", [
+        { name: d.retries, color: cold, data: this._series(node, "funk", "wiederholungen") },
+        { name: d.busy, color: aqua, dash: true, data: this._series(node, "funk", "kanal_belegt") },
+      ], t, { unit: "%", min: 0 }),
+    ].join("");
+  }
+
+  _body(t) {
+    const d = t.diag;
+    this._plots = {};
+    this._shown = undefined;
+    const { node, tabs, message } = this._pick(t);
+    if (!node) return message;
+    const title = this._config.title ?? d.title;
+    const name = node.short_name || node.name;
+    const head = `${tabs}<div class="list-head"><h1>${esc([title, name].filter(Boolean).join(" · "))}</h1><span class="sub">${esc(this._stateText(node, t))}</span></div>`;
+    const note = (text) => `${head}<div class="empty">${esc(text)}</div>`;
+    if (!this._hass.user?.is_admin) return note(d.admin);
+    if (!node.available) return note(d.offline);
+    if (!node.live) return note(d.firmware);
+    this._shown = node;
+    const parts = this._buffer[node.mac] || {};
+    // Zeitachse steht zwischen zwei Abrufen still, sonst würde jede Änderung im Haus neu zeichnen
+    this._now = Math.max(0, ...Object.values(parts).map((p) => p.at)) || Math.floor(Date.now() / 60000) * 60000;
+    const e = node.entities || {};
+    const twin = Boolean(e.inside_2 || e.inside_2_min || e.hrv_2 || e.hrv_2_day || this._liveValue(node, "direction_2"));
+    const fans = twin ? [1, 2] : [1];
+    const loaded = Object.values(parts).some((p) => p.rows.length);
+    const failed = Object.values(parts).some((p) => p.error);
+    const status = failed ? d.failed : loaded ? d.since : d.loading;
+    const ranges = RANGES.includes(this._hours) ? RANGES : [...RANGES, this._hours].sort((a, b) => a - b);
+    return `${head}<div class="air-body">${this._current(node, t, fans)}
+      <div class="bar" role="group" aria-label="${esc(d.range)}">${ranges.map((h) => `<button type="button" class="mode ${h === this._hours ? "active" : ""}" aria-pressed="${h === this._hours}" data-action="range" data-key="range-${h}" data-value="${h}">${h} h</button>`).join("")}<span class="small" role="status">${esc(status)}</span></div>
+      ${loaded ? `<div class="charts">${this._charts(node, t, fans)}</div>${this._table(node, t)}` : ""}</div>`;
+  }
+
+  _action(name, el) {
+    if (name === "select") {
+      this._selected = el.dataset.value;
+      this._hover = undefined;
+    } else if (name === "range") this._range = Number(el.dataset.value);
+    else if (name === "table") this._open = !this._open;
+    else return super._action(name, el);
+    this._render();
+    this._pollLive();
+  }
+
+  _rendered() {
+    for (const el of this.shadowRoot.querySelectorAll("[data-plot]")) {
+      const id = el.dataset.plot;
+      const point = (ev) => {
+        const box = el.getBoundingClientRect();
+        const pos = (((ev.clientX - box.left) / box.width) * PLOT.width - PLOT.left) / (PLOT.right - PLOT.left);
+        this._showTip(id, Math.min(1, Math.max(0, pos)));
+      };
+      el.addEventListener("pointermove", point);
+      el.addEventListener("pointerdown", point);
+      el.addEventListener("pointerleave", () => this._showTip());
+      el.addEventListener("blur", () => this._showTip());
+      el.addEventListener("keydown", (ev) => {
+        const step = { ArrowLeft: -0.02, ArrowRight: 0.02 }[ev.key];
+        if (!step) return;
+        ev.preventDefault();
+        const from = this._hover?.id === id ? this._hover.pos : 1 - step;
+        this._showTip(id, Math.min(1, Math.max(0, from + step)));
+      });
+    }
+    if (this._hover) this._showTip(this._hover.id, this._hover.pos);
+  }
+
+  /** Werte an einer Stelle der Zeitachse (0 bis 1) zeigen; ohne Angabe ausblenden. */
+  _showTip(id, pos) {
+    this.shadowRoot.querySelectorAll(".tip, .cross").forEach((el) => el.remove());
+    const plot = id && this._plots[id];
+    const host = plot && this.shadowRoot.querySelector(`[data-plot="${id}"]`);
+    this._hover = host ? { id, pos } : undefined;
+    if (!host) return;
+    const time = plot.start + pos * plot.span;
+    const nearest = (s) => s.points.reduce((a, b) => (Math.abs(b.time - time) < Math.abs(a.time - time) ? b : a));
+    const found = plot.series.map((s) => [s, nearest(s)]).filter(([, p]) => Math.abs(p.time - time) <= plot.gap);
+    if (!found.length) return;
+    const shown = found.reduce((a, b) => (Math.abs(b[1].time - time) < Math.abs(a[1].time - time) ? b : a))[1].time;
+    const left = ((PLOT.left + ((shown - plot.start) / plot.span) * (PLOT.right - PLOT.left)) / PLOT.width) * 100;
+    const cross = document.createElement("div");
+    cross.className = "cross";
+    cross.style.left = `${left}%`;
+    const tip = document.createElement("div");
+    tip.className = "tip";
+    tip.style[left > 50 ? "right" : "left"] = `calc(${left > 50 ? 100 - left : left}% + 8px)`;
+    const line = (color, strong, text) => {
+      const row = document.createElement("div");
+      if (color) row.appendChild(document.createElement("i")).style.background = color;
+      if (strong) row.appendChild(document.createElement("b")).textContent = strong;
+      row.append(text);
+      tip.append(row);
+    };
+    line(undefined, undefined, this._clock(shown));
+    for (const [s, p] of found) {
+      const value = `${this._number(p.value, plot.digits)} ${plot.unit}`;
+      const range = p.high > p.low ? ` (${this._number(p.low, plot.digits)} … ${this._number(p.high, plot.digits)})` : "";
+      line(s.color, value, `${s.name}${range}`);
+    }
+    host.append(cross, tip);
+  }
+}
+
 const CARDS = [
   ["lueftungsknoten-card", LueftungsknotenCard, "Lüftungsknoten: Liste", "Kompakt, eine Zeile je Knoten"],
   ["lueftungsknoten-house-card", LueftungsknotenHouseCard, "Lüftungsknoten: Haus", "Haus im Schnitt mit allen Stockwerken"],
   ["lueftungsknoten-airflow-card", LueftungsknotenAirflowCard, "Lüftungsknoten: Luftweg", "Luftweg, Verlauf und Bedienung eines Knotens"],
+  ["lueftungsknoten-diagnose-card", LueftungsknotenDiagnoseCard, "Lüftungsknoten: Diagnose", "Livewerte und Verlauf der letzten 24 Stunden, nur für Administratoren"],
 ];
 
 if (!customElements.get("lueftungsknoten-card")) {

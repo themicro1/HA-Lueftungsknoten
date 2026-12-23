@@ -71,6 +71,11 @@ maßgeblichen Seite. Unbekannte Felder am Satzende werden übergangen. Karten fr
 `lueftungsknoten/live` (`mac`), nur für Administratoren; `live: true` in `lueftungsknoten/overview` heißt, dass der
 Knoten die Aktion hat.
 
+`lueftungsknoten/history` (`mac`, `part`: `verlauf`, `phasen` oder `funk`, nur für Administratoren) liefert den Puffer
+für die Diagnosekarte: `spalten`, `werte`, `stand`, `vollstaendig`. Die Integration merkt sich gelesene Sätze und holt
+vom Knoten nur neue. Mit `stand` und `after` (Zeit des letzten Satzes) aus der vorigen Antwort kommt auch zur Karte nur
+Neues. Hat der Knoten neu gestartet, wechselt `stand`, und `vollstaendig` ist wahr.
+
 ## Wichtige Entitäten für die Anzeige
 
 Zustand, Raumlogik, Lüfterstärke aktuell, Betriebsart, Stärke Stockwerk, Luftbilanz Stockwerk, Busrolle, Teilnehmer
