@@ -24,7 +24,6 @@ TYPE_OPEN, TYPE_SINGLE, TYPE_TWIN = 0, 1, 2
 SENSOR_MODES = ["auto", "on", "off"]  # Reihenfolge der Auswahl in der Firmware
 PRIORITY_MODES = ["off", "auto_only", "always"]
 SENSORS = ("sht45", "scd41", "sgp41", "sps30")
-DEFAULT_ZONES = {0: "Unten", 1: "Oben"}  # so nennt die Firmware Zonen ohne Namen
 
 
 @dataclass(frozen=True)
@@ -75,12 +74,6 @@ FORMS = {"calibration": CALIBRATION, "humidity": HUMIDITY, "window": WINDOW}
 
 class ConfigError(HomeAssistantError):
     """Einstellungen nicht lesbar oder vom Knoten abgelehnt."""
-
-
-def zone_label(values: dict[str, Any]) -> str:
-    """Name der Zone, wie ihn der Knoten anzeigt."""
-    zone = int(values.get("zone", 0))
-    return values.get("zone_name") or DEFAULT_ZONES.get(zone, f"Stockwerk {zone}")
 
 
 def supports_setup(hass: HomeAssistant, node: Node) -> bool:

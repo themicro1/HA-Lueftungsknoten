@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Lüftungsknoten",
-        "description": "Gefundene Lüfterknoten: {count}. Die Integration sendet die Außenluft an den Koordinator jedes Busses; er verteilt sie an alle Knoten des Stockwerks. Raumwerte und Anwesenheit je Knoten stellst du danach unter „Konfigurieren“ ein.",
+        "description": "Gefundene Lüfterknoten: {count}. Die Integration sendet die Außenluft an den Koordinator jedes Busses; er verteilt sie an alle Knoten der Zone. Raumwerte und Anwesenheit je Knoten stellst du danach unter „Konfigurieren“ ein.",
         "data": {
           "outdoor_temperature": "Außentemperatur",
           "outdoor_humidity": "Außenluftfeuchte"
@@ -27,6 +27,7 @@
           "outdoor": "Außenluft",
           "node": "Knoten einstellen",
           "setup": "Knoten einrichten",
+          "zones": "Zonen umbenennen",
           "save": "Speichern und schließen"
         }
       },
@@ -102,7 +103,7 @@
         },
         "data_description": {
           "name": "Zum Beispiel „D 4“. So heißt danach auch das Gerät in Home Assistant; Entity-IDs bleiben.",
-          "zone": "Knoten am selben Bus, meist ein Stockwerk. Vorhandene wählen oder einen neuen Namen eintippen.",
+          "zone": "Knoten am selben Bus. Vorhandene wählen oder einen neuen Namen eintippen, dann entsteht eine neue Zone. Das Stockwerk kommt aus dem Bereich des Geräts in Home Assistant.",
           "address": "1 bis 14, im ganzen Haus nur einmal."
         }
       },
@@ -149,6 +150,14 @@
           "wet_strength": "Stärke bei nassem Fenster",
           "drying_max": "Fenster trocknen höchstens"
         }
+      },
+      "zones": {
+        "title": "Zone umbenennen",
+        "description": "Eine Zone sind die Knoten an einem Bus; mit dem Stockwerk in Home Assistant hat sie nichts zu tun. Der neue Name wird sofort in allen Knoten der Zone gespeichert, Entity-IDs bleiben. Eine weitere Zone entsteht, wenn du bei „Knoten einrichten“ einen neuen Namen einträgst.{error}",
+        "data": {
+          "zone": "Zone",
+          "zone_name": "Neuer Name"
+        }
       }
     },
     "error": {
@@ -159,20 +168,24 @@
       "name_too_long": "Name oder Zone ist zu lang (höchstens 40 Byte).",
       "address_taken": "Diese Adresse hat schon ein anderer Knoten.",
       "nodes_offline": "Für eine neue Zone müssen alle Knoten verbunden sein.",
-      "write_failed": "Der Knoten hat die Einstellungen nicht übernommen."
+      "write_failed": "Der Knoten hat die Einstellungen nicht übernommen.",
+      "zone_exists": "Diesen Namen hat schon eine andere Zone.",
+      "zone_nodes_offline": "Dafür müssen alle Knoten verbunden sein.",
+      "zone_old_firmware": "In dieser Zone gibt es Knoten unter Firmware 2.12.0. Erst aktualisieren."
     },
     "abort": {
       "no_nodes": "Keine Lüfterknoten gefunden (ESPHome-Geräte der Komponente luefterknoten).",
       "no_setup_nodes": "Kein verbundener Knoten ab Firmware {firmware}.",
-      "node_failed": "Der Knoten hat nicht geantwortet: {error}"
+      "node_failed": "Der Knoten hat nicht geantwortet: {error}",
+      "no_zones": "Noch keine Zone vorhanden. Zuerst einen Knoten einrichten."
     }
   },
   "device": {
     "house": {
       "name": "Lüftung"
     },
-    "floor": {
-      "name": "Lüftung {floor}"
+    "zone": {
+      "name": "Lüftung Zone {zone}"
     }
   },
   "entity": {

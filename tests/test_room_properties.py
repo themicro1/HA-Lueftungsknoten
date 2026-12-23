@@ -189,7 +189,7 @@ async def test_windows_in_overview(hass: HomeAssistant, fake_api: FakeApi) -> No
     await setup_integration(hass)
     data = build_overview(hass)
     assert data["room_properties"] is True
-    room = data["floors"][0]["nodes"][0]["room"]
+    room = data["zones"][0]["nodes"][0]["room"]
     assert [(w["name"], w["open"], w["tilted"]) for w in room["windows"]] == [
         ("W1", False, False),
         ("W2", True, True),
@@ -197,7 +197,7 @@ async def test_windows_in_overview(hass: HomeAssistant, fake_api: FakeApi) -> No
     assert room["windows_open"] == 1
     hass.states.async_set("binary_sensor.w1", "on")
     await hass.async_block_till_done()
-    assert build_overview(hass)["floors"][0]["nodes"][0]["room"]["windows_open"] == 2
+    assert build_overview(hass)["zones"][0]["nodes"][0]["room"]["windows_open"] == 2
 
 
 async def test_update_signal_reads_again(hass: HomeAssistant, fake_api: FakeApi) -> None:
@@ -247,7 +247,7 @@ async def test_without_room_properties(hass: HomeAssistant) -> None:
     assert calls_of(node, "raumwerte") == []
     data = build_overview(hass)
     assert data["room_properties"] is False
-    assert data["floors"][0]["nodes"][0]["room"] is None
+    assert data["zones"][0]["nodes"][0]["room"] is None
 
 
 async def test_old_room_properties_is_ignored(

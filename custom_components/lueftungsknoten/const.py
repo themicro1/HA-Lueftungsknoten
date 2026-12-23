@@ -49,7 +49,7 @@ ROLE_SEARCH: Final = "Suche"
 ROLE_UNCONFIGURED: Final = "Nicht konfiguriert"
 COORDINATOR_ROLES: Final = frozenset({ROLE_COORDINATOR, ROLE_ALONE})
 
-# Gerät "Haus" in den unique_ids; Stockwerke stehen dort mit ihrem Schlüssel
+# Gerät "Haus" in den unique_ids; Zonen stehen dort mit ihrem Schlüssel
 HOUSE_SCOPE: Final = "house"
 
 # Anwesenheit: diese Zustände bedeuten "jemand da"

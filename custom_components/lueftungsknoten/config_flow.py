@@ -25,9 +25,8 @@ from .const import (
     DOMAIN,
     SETTINGS_FIRMWARE,
 )
-from .node import Node, area_name, discover_nodes, parse_version
+from .node import DEFAULT_ZONES, Node, area_name, discover_nodes, zone_label
 from .node_config import (
-    DEFAULT_ZONES,
     FORMS,
     SENSOR_MODES,
     SENSORS,
@@ -40,7 +39,6 @@ from .node_config import (
     async_read_config,
     async_write_config,
     supports_setup,
-    zone_label,
 )
 
 PRESENCE_DOMAINS = [
@@ -142,7 +140,7 @@ def suggest_presence(hass: HomeAssistant, node: Node) -> list[str]:
     return sorted(sensors) or sorted(lights)
 
 
-MENU = ["outdoor", "node", "setup", "save"]
+MENU = ["outdoor", "node", "setup", "zones", "save"]
 SETUP_MENU = ["identity", "calibration", "humidity", "window", "identify", "restart", "back"]
 MAX_ADDRESS = 14
 _TYPES = {"single": TYPE_SINGLE, "twin": TYPE_TWIN}
@@ -392,9 +390,9 @@ class LueftungsOptionsFlow(OptionsFlow):
                     self._others[mac] = (await async_read_config(self.hass, node))["werte"]
                 except ConfigError:
                     complete = False
-            elif (node.version(self.hass) or (0,)) >= (parse_version(SETTINGS_FIRMWARE) or ()):
+            elif node.has_settings(self.hass):
                 complete = False
-            elif node.available(self.hass) and (label := node.value(self.hass, "floor")):
+            elif node.available(self.hass) and (label := node.value(self.hass, "zone")):
                 # ältere Firmware kennt nur Unten und Oben
                 zone = next((z for z, name in DEFAULT_ZONES.items() if name == label), None)
                 if zone is not None:
@@ -402,14 +400,11 @@ class LueftungsOptionsFlow(OptionsFlow):
         return complete
 
     def _zones(self) -> dict[str, int]:
-        """Zonen: Name -> Kennung am Bus. Hat eine Kennung einen eigenen Namen, entfällt die Vorgabe."""
+        """Vorhandene Zonen: Name -> Kennung am Bus."""
         zones: dict[str, int] = {}
-        for values in (self._config["werte"], *self._others.values()):
+        for values in self._others.values():
             if values.get("adresse"):  # ohne Adresse steht die Zone noch auf der Vorgabe
                 zones.setdefault(zone_label(values), int(values["zone"]))
-        for zone, name in DEFAULT_ZONES.items():
-            if zone not in zones.values():
-                zones.setdefault(name, zone)
         return zones
 
     def _used(self) -> set[int]:
@@ -422,6 +417,8 @@ class LueftungsOptionsFlow(OptionsFlow):
         errors: dict[str, str] = {}
         complete = await self._async_read_others()
         zones = self._zones()
+        if values["adresse"]:
+            zones.setdefault(zone_label(values), int(values["zone"]))
         placeholders = {"node": self._node.name, "error": ""}
 
         if user_input is not None:
@@ -442,7 +439,10 @@ class LueftungsOptionsFlow(OptionsFlow):
                 errors["address"] = "address_taken"
             else:
                 if zone is None:
-                    zone = next(z for z in range(2, 256) if z not in zones.values())
+                    # 0 und 1 bleiben Unten und Oben vorbehalten, wie bei Knoten mit älterer Firmware
+                    free = [z for z, name in DEFAULT_ZONES.items() if name.casefold() == label.casefold()]
+                    free += range(len(DEFAULT_ZONES), 256)
+                    zone = next(z for z in free if z not in zones.values())
                 new = {
                     "name": name,
                     "zone": zone,
@@ -488,7 +488,7 @@ class LueftungsOptionsFlow(OptionsFlow):
             vol.Required("name"): selector.TextSelector(),
             vol.Required("zone"): selector.SelectSelector(
                 selector.SelectSelectorConfig(
-                    options=sorted(zones, key=lambda name: zones[name]),
+                    options=sorted(zones, key=lambda name: zones[name]) or list(DEFAULT_ZONES.values()),
                     custom_value=True,
                     mode=selector.SelectSelectorMode.DROPDOWN,
                 )
@@ -506,6 +506,58 @@ class LueftungsOptionsFlow(OptionsFlow):
             data_schema=self.add_suggested_values_to_schema(vol.Schema(schema), current),
             errors=errors,
             description_placeholders=placeholders,
+        )
+
+    async def async_step_zones(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Zone umbenennen: der Name steht in jedem Knoten der Zone, die Kennung am Bus bleibt."""
+        self._mac = None
+        complete = await self._async_read_others()
+        zones = self._zones()
+        if not zones:
+            return self.async_abort(reason="no_zones")
+        errors: dict[str, str] = {}
+        error = ""
+        if user_input is not None:
+            zone = zones.get(user_input["zone"])
+            label = user_input["zone_name"].strip()
+            members = {m: v for m, v in self._others.items() if v["zone"] == zone and v["adresse"]}
+            if zone is None or not label:
+                errors["base"] = "name_missing"
+            elif len(label.encode()) > 40:
+                errors["base"] = "name_too_long"
+            elif any(name.casefold() == label.casefold() and z != zone for name, z in zones.items()):
+                errors["zone_name"] = "zone_exists"
+            elif not complete:
+                errors["base"] = "zone_nodes_offline"
+            elif any("zone_name" not in values for values in members.values()):
+                errors["base"] = "zone_old_firmware"
+            else:
+                try:
+                    for mac in members:
+                        await async_write_config(self.hass, self._nodes[mac], {"zone_name": label})
+                except ConfigError as err:
+                    errors["base"] = "write_failed"
+                    error = str(err)
+                else:
+                    # Neu laden: liest die Einstellungen neu und benennt das Gerät der Zone um
+                    self.hass.config_entries.async_schedule_reload(self.config_entry.entry_id)
+                    return self._show_menu()
+        schema = vol.Schema(
+            {
+                vol.Required("zone"): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=sorted(zones, key=lambda name: zones[name]),
+                        mode=selector.SelectSelectorMode.DROPDOWN,
+                    )
+                ),
+                vol.Required("zone_name"): selector.TextSelector(),
+            }
+        )
+        return self.async_show_form(
+            step_id="zones",
+            data_schema=self.add_suggested_values_to_schema(schema, user_input or {}),
+            errors=errors,
+            description_placeholders={"error": error},
         )
 
     def _rename(self, name: str) -> None:

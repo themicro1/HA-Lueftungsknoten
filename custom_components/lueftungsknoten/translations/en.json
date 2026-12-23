@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Ventilation nodes",
-        "description": "Ventilation nodes found: {count}. The integration sends the outdoor air values to the coordinator of each bus, which passes them on to all nodes on its floor. Set room values and presence per node afterwards under “Configure”.",
+        "description": "Ventilation nodes found: {count}. The integration sends the outdoor air values to the coordinator of each bus, which passes them on to all nodes of its zone. Set room values and presence per node afterwards under “Configure”.",
         "data": {
           "outdoor_temperature": "Outdoor temperature",
           "outdoor_humidity": "Outdoor humidity"
@@ -27,6 +27,7 @@
           "outdoor": "Outdoor air",
           "node": "Configure a node",
           "setup": "Set up a node",
+          "zones": "Rename zones",
           "save": "Save and close"
         }
       },
@@ -102,7 +103,7 @@
         },
         "data_description": {
           "name": "For example “D 4”. The device in Home Assistant gets the same name; entity IDs stay.",
-          "zone": "Nodes on the same bus, usually one floor. Pick an existing zone or type a new name.",
+          "zone": "Nodes on the same bus. Pick an existing zone or type a new name to create one. The floor comes from the area of the device in Home Assistant.",
           "address": "1 to 14, unique in the whole house."
         }
       },
@@ -149,6 +150,14 @@
           "wet_strength": "Strength with wet window",
           "drying_max": "Dry window for at most"
         }
+      },
+      "zones": {
+        "title": "Rename zone",
+        "description": "A zone is the set of nodes on one bus; it is unrelated to the floor in Home Assistant. The new name is stored in all nodes of the zone right away, entity IDs stay. To add a zone, type a new name under “Set up node”.{error}",
+        "data": {
+          "zone": "Zone",
+          "zone_name": "New name"
+        }
       }
     },
     "error": {
@@ -159,20 +168,24 @@
       "name_too_long": "Name or zone is too long (40 bytes at most).",
       "address_taken": "Another node already has this address.",
       "nodes_offline": "All nodes must be connected to create a new zone.",
-      "write_failed": "The node did not accept the settings."
+      "write_failed": "The node did not accept the settings.",
+      "zone_exists": "Another zone already has this name.",
+      "zone_nodes_offline": "All nodes must be connected for this.",
+      "zone_old_firmware": "This zone contains nodes below firmware 2.12.0. Update them first."
     },
     "abort": {
       "no_nodes": "No ventilation nodes found (ESPHome devices with the luefterknoten component).",
       "no_setup_nodes": "No connected node with firmware {firmware} or later.",
-      "node_failed": "The node did not answer: {error}"
+      "node_failed": "The node did not answer: {error}",
+      "no_zones": "There is no zone yet. Set up a node first."
     }
   },
   "device": {
     "house": {
       "name": "Ventilation"
     },
-    "floor": {
-      "name": "Ventilation {floor}"
+    "zone": {
+      "name": "Ventilation zone {zone}"
     }
   },
   "entity": {

@@ -9,8 +9,10 @@ Stand Firmware 2.12.0.
   (Text beginnt mit der Firmwareversion, z. B. `2.10.0 · Twin · Spannung 7,5–15,2 V · …`), „Busrolle“, „Gerät“.
 - Firmware ≥ 2.10.0 (hat die API-Aktionen): Entität „Raumlogik“ vorhanden, Version in „Konfiguration“ ≥ 2.10.0.
 - Gerätetyp (Single/Twin) und Sensorausstattung stehen in „Konfiguration“ bzw. „Sensoren“.
-- Stockwerk/Zone: Entität „Stockwerk“ (bis 2.11.x Auswahl Unten/Oben, ab 2.12.0 Textsensor mit freiem Namen). Adresse
-  (1–14, 0 = nicht eingerichtet): bis 2.11.x Entität „Adresse“, ab 2.12.0 nur über `konfiguration`.
+- Zone (Knoten an einem Bus, nicht das Stockwerk): bis 2.11.x Auswahl „Stockwerk“ (Unten/Oben), ab 2.12.0 `zone`
+  (Kennung 0–255) und `zone_name` aus `konfiguration`, zur Anzeige Textsensor „Zone“. Die Entitäten der Integration
+  hängen an der Kennung (0 = `unten`, 1 = `oben`, sonst `zone_<n>`), der Name ist frei.
+- Adresse (1–14, 0 = nicht eingerichtet): bis 2.11.x Entität „Adresse“, ab 2.12.0 nur über `konfiguration`.
 
 ## Busrolle
 
@@ -22,7 +24,7 @@ Stand Firmware 2.12.0.
 | Suche | sucht den Bus | nein |
 | Nicht konfiguriert | Adresse 0 | nein |
 
-Je Stockwerk gibt es höchstens einen Koordinator. Die Rolle kann wechseln (Ausfall, neue Knoten) – vor jedem Senden
+Je Zone gibt es höchstens einen Koordinator. Die Rolle kann wechseln (Ausfall, neue Knoten) – vor jedem Senden
 neu bestimmen.
 
 ## API-Aktionen

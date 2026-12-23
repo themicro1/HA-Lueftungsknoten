@@ -62,14 +62,14 @@ async def _async_options_updated(hass: HomeAssistant, entry: LueftungsConfigEntr
 async def async_remove_config_entry_device(
     hass: HomeAssistant, entry: LueftungsConfigEntry, device: dr.DeviceEntry
 ) -> bool:
-    """Gerät eines Stockwerks darf gelöscht werden, wenn dort kein Knoten mehr arbeitet."""
+    """Gerät einer Zone darf gelöscht werden, wenn dort kein Knoten mehr arbeitet."""
     hub = entry.runtime_data
     prefix = f"{entry.entry_id}_"
     scopes = {value.removeprefix(prefix) for domain, value in device.identifiers if domain == DOMAIN}
-    if scopes & {HOUSE_SCOPE, *hub.floors()}:
+    if scopes & {HOUSE_SCOPE, *hub.zones()}:
         return False
     for scope in scopes:
-        hub.forget_floor(scope)
+        hub.forget_zone(scope)
     return True
 
 

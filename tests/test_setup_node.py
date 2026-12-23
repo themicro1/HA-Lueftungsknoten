@@ -170,7 +170,7 @@ async def test_new_zone(hass: HomeAssistant) -> None:
 async def test_older_firmware_blocks_address(hass: HomeAssistant) -> None:
     """Adresse eines Knotens mit älterer Firmware gilt auch als belegt."""
     a = add_node(hass, "lueftung-000001", MAC_A, version="2.12.0")
-    b = add_node(hass, "x-2-lueftung-000002", MAC_B, version="2.10.2", floor="Oben")
+    b = add_node(hass, "x-2-lueftung-000002", MAC_B, version="2.10.2", zone="Oben")
     hass.states.async_set(b.eid("Adresse"), "14.0")
     FakeSettings(hass, a, name="A", zone=1, adresse=3, typ=1)
     entry = await setup_integration(hass)
@@ -242,16 +242,16 @@ async def test_no_node_with_setup(hass: HomeAssistant) -> None:
 
 
 async def test_name_order_and_diagnostics(hass: HomeAssistant) -> None:
-    """Gespeicherter Name nur ohne eigenen Namen in HA; Reihenfolge nach Kennung; neues „Stockwerk“."""
-    a = add_node(hass, "lueftung-000001", MAC_A, version="2.12.0", floor="Oben")
-    b = add_node(hass, "lueftung-000002", MAC_B, version="2.12.0", floor="Keller")
+    """Gespeicherter Name nur ohne eigenen Namen in HA; Zonen aus den Einstellungen, nach Kennung."""
+    a = add_node(hass, "lueftung-000001", MAC_A, version="2.12.0", zone="Oben")
+    b = add_node(hass, "lueftung-000002", MAC_B, version="2.12.0", zone="Keller")
     dr.async_get(hass).async_update_device(b.device_id, name_by_user="Eigener Name")
     # nach dem Update: alte Auswahl verwaist, neuer Textsensor
     hass.states.async_set(a.eid("Stockwerk"), "unavailable")
-    new_floor = er.async_get(hass).async_get_or_create(
-        "sensor", "esphome", f"{MAC_A.upper()}/0/text_sensor/Stockwerk", device_id=a.device_id
+    new_zone = er.async_get(hass).async_get_or_create(
+        "sensor", "esphome", f"{MAC_A.upper()}/0/text_sensor/Zone", device_id=a.device_id
     )
-    hass.states.async_set(new_floor.entity_id, "Anbau")
+    hass.states.async_set(new_zone.entity_id, "Anbau")
     FakeSettings(hass, a, name="A 1", zone=0, zone_name="Anbau", adresse=5, typ=1)
     FakeSettings(hass, b, name="B 1", zone=1, zone_name="Keller", adresse=6, typ=1)
     entry = await setup_integration(hass)
@@ -260,7 +260,7 @@ async def test_name_order_and_diagnostics(hass: HomeAssistant) -> None:
     assert dev_reg.async_get(a.device_id).name_by_user == "A 1"
     assert dev_reg.async_get(b.device_id).name_by_user == "Eigener Name"
     hub = entry.runtime_data
-    assert list(hub.floors().values()) == ["Anbau", "Keller"]
+    assert list(hub.zones().values()) == ["Anbau", "Keller"]
     result = await async_get_config_entry_diagnostics(hass, entry)
     first = next(n for n in result["knoten"] if n["mac_ende"] == "000001")
     assert first["adresse"] == 5
@@ -278,3 +278,67 @@ def test_translations_complete() -> None:
         for step, form in FORMS.items():
             assert set(steps[step]["data"]) == set(form)
         assert set(texts["selector"]) == {"node_type", "sensor_mode", "priority"}
+
+
+async def test_rename_zone(hass: HomeAssistant) -> None:
+    """Umbenennen schreibt den Namen in alle Knoten der Zone; Kennung und Entitäten bleiben."""
+    nodes = [
+        add_node(hass, f"lueftung-00000{i}", f"aa:bb:cc:00:00:0{i}", version="2.12.0", role=role)
+        for i, role in ((1, "Koordinator"), (2, "Teilnehmer"), (3, "Koordinator"))
+    ]
+    a = FakeSettings(hass, nodes[0], name="A", zone=1, adresse=1, typ=1)
+    b = FakeSettings(hass, nodes[1], name="B", zone=1, adresse=2, typ=1)
+    c = FakeSettings(hass, nodes[2], name="C", zone=2, zone_name="Anbau", adresse=3, typ=1)
+    entry = await setup_integration(hass)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert entry.runtime_data.zones() == {"oben": "Oben", "zone_2": "Anbau"}
+    ent_reg = er.async_get(hass)
+    before = {e.unique_id: e.entity_id for e in er.async_entries_for_config_entry(ent_reg, entry.entry_id)}
+
+    flow = hass.config_entries.options
+    result = await flow.async_init(entry.entry_id)
+    result = await flow.async_configure(result["flow_id"], {"next_step_id": "zones"})
+    assert result["step_id"] == "zones"
+    for name, error in (("anbau", {"zone_name": "zone_exists"}), (" ", {"base": "name_missing"})):
+        result = await flow.async_configure(result["flow_id"], {"zone": "Oben", "zone_name": name})
+        assert result["errors"] == error
+    b.offline = True
+    result = await flow.async_configure(result["flow_id"], {"zone": "Oben", "zone_name": "Bus 1"})
+    assert result["errors"] == {"base": "zone_nodes_offline"}
+    assert not a.written
+    b.offline = False
+    result = await flow.async_configure(result["flow_id"], {"zone": "Oben", "zone_name": "Bus 1"})
+    assert result["type"] is FlowResultType.MENU
+    assert a.written == b.written == [{"zone_name": "Bus 1"}]
+    assert not c.written
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert entry.runtime_data.zones() == {"oben": "Bus 1", "zone_2": "Anbau"}
+    after = {e.unique_id: e.entity_id for e in er.async_entries_for_config_entry(ent_reg, entry.entry_id)}
+    assert after == before
+    device_id = ent_reg.async_get(before[f"{entry.entry_id}_oben_coordinator"]).device_id
+    assert dr.async_get(hass).async_get(device_id).name == "Ventilation zone Bus 1"
+
+
+async def test_rename_zone_needs_new_firmware(hass: HomeAssistant) -> None:
+    """Ein Knoten mit älterer Firmware kann keinen Zonennamen speichern."""
+    a = add_node(hass, "lueftung-000001", MAC_A, version="2.12.0")
+    add_node(hass, "x-2-lueftung-000002", MAC_B, version="2.11.0", zone="Oben")
+    node = FakeSettings(hass, a, name="A", zone=1, adresse=1, typ=1)
+    entry = await setup_integration(hass)
+    flow = hass.config_entries.options
+    result = await flow.async_init(entry.entry_id)
+    result = await flow.async_configure(result["flow_id"], {"next_step_id": "zones"})
+    result = await flow.async_configure(result["flow_id"], {"zone": "Oben", "zone_name": "Bus 1"})
+    assert result["errors"] == {"base": "zone_old_firmware"}
+    assert not node.written
+
+
+async def test_no_zone_to_rename(hass: HomeAssistant) -> None:
+    """Ohne eingerichteten Knoten gibt es keine Zone."""
+    a = add_node(hass, "lueftung-000001", MAC_A, version="2.12.0", role="Nicht konfiguriert")
+    FakeSettings(hass, a)
+    entry = await setup_integration(hass)
+    flow = hass.config_entries.options
+    result = await flow.async_init(entry.entry_id)
+    result = await flow.async_configure(result["flow_id"], {"next_step_id": "zones"})
+    assert (result["type"], result["reason"]) == (FlowResultType.ABORT, "no_zones")
