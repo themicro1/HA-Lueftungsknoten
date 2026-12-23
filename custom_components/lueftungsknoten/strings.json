@@ -26,6 +26,7 @@
         "menu_options": {
           "outdoor": "Outdoor air",
           "node": "Configure a node",
+          "setup": "Set up a node",
           "save": "Save and close"
         }
       },
@@ -39,7 +40,9 @@
       "node": {
         "title": "Select node",
         "description": "Nodes below firmware 2.10.0 are listed but only receive values after the update.",
-        "data": { "node": "Node" }
+        "data": {
+          "node": "Node"
+        }
       },
       "node_settings": {
         "title": "{node}",
@@ -64,34 +67,145 @@
         "data_description": {
           "presence": "Lights, motion/presence sensors, persons, zones … Empty = do not send (the node then assumes someone is present)."
         }
+      },
+      "setup": {
+        "title": "Set up a node",
+        "description": "Nodes with firmware 2.12.0 or later that are connected. Changes are stored in the node immediately and also apply without Home Assistant.",
+        "data": {
+          "node": "Node"
+        }
+      },
+      "setup_menu": {
+        "title": "{node}",
+        "menu_options": {
+          "identity": "Name, zone, address, type and sensors",
+          "calibration": "Sensor calibration, fan direction, defrosting",
+          "humidity": "Humidity boost and dehumidifying",
+          "window": "Window fog protection",
+          "identify": "Identify: run the fans for 15 s",
+          "restart": "Restart the node",
+          "back": "Back"
+        }
+      },
+      "identity": {
+        "title": "{node}",
+        "description": "Sensors found on the bus: {found}. Presumed type based on the connected temperature probes: {suggestion}. Please check the device: the fans stay off until the type is confirmed. The node restarts after a change of type or sensors.{error}",
+        "data": {
+          "name": "Name",
+          "zone": "Zone",
+          "address": "Address",
+          "type": "Device type",
+          "sht45": "SHT45 (temperature, humidity)",
+          "scd41": "SCD41 (CO₂, temperature, humidity)",
+          "sgp41": "SGP41 (VOC, NOx)",
+          "sps30": "SPS30 (particulate matter)"
+        },
+        "data_description": {
+          "name": "For example “D 4”. The device in Home Assistant gets the same name; entity IDs stay.",
+          "zone": "Nodes on the same bus, usually one floor. Pick an existing zone or type a new name.",
+          "address": "1 to 14, unique in the whole house."
+        }
+      },
+      "calibration": {
+        "title": "{node}",
+        "description": "Probes 1 and 3 are indoors, 2 and 4 outdoors. The offset is added to the reading. Swap the direction if “Identify” does not bring supply air.{error}",
+        "data": {
+          "ntc_1": "Offset probe 1",
+          "ntc_2": "Offset probe 2",
+          "ntc_3": "Offset probe 3",
+          "ntc_4": "Offset probe 4",
+          "swap_1": "Swap direction of fan 1",
+          "swap_2": "Swap direction of fan 2",
+          "defrost": "Defrost in freezing weather",
+          "defrost_by_flow": "Defrost by airflow instead of a fixed interval"
+        }
+      },
+      "humidity": {
+        "title": "{node}",
+        "description": "The boost starts above the upper and ends below the lower humidity.{error}",
+        "data": {
+          "humidity_boost": "Humidity boost",
+          "boost_on": "Boost from humidity",
+          "boost_off": "Boost until humidity",
+          "boost_overrun": "Overrun",
+          "boost_dew_point_gap": "Dew point gap to outdoor air",
+          "boost_strength_present": "Boost strength with presence",
+          "boost_strength_absent": "Boost strength without presence",
+          "long_phases_from": "Long phases from humidity",
+          "dry_strength": "Strength “Entfeuchten” (dehumidify)",
+          "turbo_strength": "Strength “Turbo entfeuchten” (turbo dehumidify)"
+        }
+      },
+      "window": {
+        "title": "{node}",
+        "description": "Edge temperature = outdoor + edge factor × (indoor − outdoor). Reserve = edge temperature minus dew point.{error}",
+        "data": {
+          "fog_protection": "Window fog protection",
+          "edge_factor": "Window edge factor",
+          "fog_reserve": "Fog risk below reserve",
+          "wet_reserve": "Window wet below reserve",
+          "drying_from": "Dry window from humidity",
+          "fog_strength": "Strength against fog",
+          "wet_strength": "Strength with wet window",
+          "drying_max": "Dry window for at most"
+        }
       }
     },
     "error": {
       "pair_incomplete": "Select room temperature and room humidity together.",
       "different_devices": "Room temperature and room humidity must come from the same device.",
-      "own_device": "Room temperature and humidity must not come from the node itself."
+      "own_device": "Room temperature and humidity must not come from the node itself.",
+      "name_missing": "Name and zone must not be empty.",
+      "name_too_long": "Name or zone is too long (40 bytes at most).",
+      "address_taken": "Another node already has this address.",
+      "nodes_offline": "All nodes must be connected to create a new zone.",
+      "write_failed": "The node did not accept the settings."
     },
     "abort": {
-      "no_nodes": "No ventilation nodes found (ESPHome devices with the luefterknoten component)."
+      "no_nodes": "No ventilation nodes found (ESPHome devices with the luefterknoten component).",
+      "no_setup_nodes": "No connected node with firmware {firmware} or later.",
+      "node_failed": "The node did not answer: {error}"
     }
   },
   "device": {
-    "house": { "name": "Ventilation" },
-    "floor": { "name": "Ventilation {floor}" }
+    "house": {
+      "name": "Ventilation"
+    },
+    "floor": {
+      "name": "Ventilation {floor}"
+    }
   },
   "entity": {
     "sensor": {
-      "nodes_online": { "name": "Nodes connected" },
-      "last_send": { "name": "Last send" },
-      "coordinator": { "name": "Coordinator" },
-      "air_balance": { "name": "Air balance" },
-      "participants": { "name": "Participants" },
-      "floor_strength": { "name": "Strength" }
+      "nodes_online": {
+        "name": "Nodes connected"
+      },
+      "last_send": {
+        "name": "Last send"
+      },
+      "coordinator": {
+        "name": "Coordinator"
+      },
+      "air_balance": {
+        "name": "Air balance"
+      },
+      "participants": {
+        "name": "Participants"
+      },
+      "floor_strength": {
+        "name": "Strength"
+      }
     },
     "binary_sensor": {
-      "warning": { "name": "Warning" },
-      "address_conflict": { "name": "Address conflict" },
-      "bus_problem": { "name": "Bus problem" }
+      "warning": {
+        "name": "Warning"
+      },
+      "address_conflict": {
+        "name": "Address conflict"
+      },
+      "bus_problem": {
+        "name": "Bus problem"
+      }
     }
   },
   "issues": {
@@ -102,6 +216,28 @@
     "room_properties_incompatible": {
       "title": "Room Properties: API not compatible",
       "description": "Room Properties has the compatible API version {compatible}, Lüftungsknoten needs {expected_compatible}. Lüftungsknoten no longer asks Room Properties and keeps working with the room data saved last (thermostat, windows); the nodes are no longer offered there. Please update Lüftungsknoten."
+    }
+  },
+  "selector": {
+    "node_type": {
+      "options": {
+        "single": "Single (one fan)",
+        "twin": "Twin (two fans)"
+      }
+    },
+    "sensor_mode": {
+      "options": {
+        "auto": "Search automatically",
+        "on": "On",
+        "off": "Off"
+      }
+    },
+    "priority": {
+      "options": {
+        "off": "Off",
+        "auto_only": "Automatic mode only",
+        "always": "Always"
+      }
     }
   }
 }

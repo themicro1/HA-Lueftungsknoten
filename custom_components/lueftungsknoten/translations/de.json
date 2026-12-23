@@ -26,6 +26,7 @@
         "menu_options": {
           "outdoor": "Außenluft",
           "node": "Knoten einstellen",
+          "setup": "Knoten einrichten",
           "save": "Speichern und schließen"
         }
       },
@@ -39,7 +40,9 @@
       "node": {
         "title": "Knoten wählen",
         "description": "Knoten unter Firmware 2.10.0 werden angezeigt, aber erst nach dem Update angeschrieben.",
-        "data": { "node": "Knoten" }
+        "data": {
+          "node": "Knoten"
+        }
       },
       "node_settings": {
         "title": "{node}",
@@ -64,34 +67,145 @@
         "data_description": {
           "presence": "Lichter, Bewegungs-/Präsenzmelder, Personen, Zonen … Leer = nicht senden (der Knoten nimmt dann „jemand da“ an)."
         }
+      },
+      "setup": {
+        "title": "Knoten einrichten",
+        "description": "Knoten ab Firmware 2.12.0, die gerade verbunden sind. Änderungen werden sofort im Knoten gespeichert und gelten auch ohne Home Assistant.",
+        "data": {
+          "node": "Knoten"
+        }
+      },
+      "setup_menu": {
+        "title": "{node}",
+        "menu_options": {
+          "identity": "Name, Zone, Adresse, Typ und Sensoren",
+          "calibration": "Fühler abgleichen, Drehrichtung, Abtauen",
+          "humidity": "Feuchte-Boost und Entfeuchten",
+          "window": "Beschlagschutz",
+          "identify": "Erkennen: Lüfter 15 s laufen lassen",
+          "restart": "Knoten neu starten",
+          "back": "Zurück"
+        }
+      },
+      "identity": {
+        "title": "{node}",
+        "description": "Am Bus gefundene Sensoren: {found}. Vermuteter Typ nach den angeschlossenen Temperaturfühlern: {suggestion}. Bitte am Gerät prüfen: Solange der Typ nicht bestätigt ist, bleiben die Lüfter aus. Nach einer Änderung an Typ oder Sensoren startet der Knoten neu.{error}",
+        "data": {
+          "name": "Name",
+          "zone": "Zone",
+          "address": "Adresse",
+          "type": "Gerätetyp",
+          "sht45": "SHT45 (Temperatur, Feuchte)",
+          "scd41": "SCD41 (CO₂, Temperatur, Feuchte)",
+          "sgp41": "SGP41 (VOC, NOx)",
+          "sps30": "SPS30 (Feinstaub)"
+        },
+        "data_description": {
+          "name": "Zum Beispiel „D 4“. So heißt danach auch das Gerät in Home Assistant; Entity-IDs bleiben.",
+          "zone": "Knoten am selben Bus, meist ein Stockwerk. Vorhandene wählen oder einen neuen Namen eintippen.",
+          "address": "1 bis 14, im ganzen Haus nur einmal."
+        }
+      },
+      "calibration": {
+        "title": "{node}",
+        "description": "Fühler 1 und 3 sitzen innen, 2 und 4 außen. Der Abgleich wird zum Messwert addiert. Richtung tauschen, wenn „Erkennen“ keine Zuluft bringt.{error}",
+        "data": {
+          "ntc_1": "Abgleich Fühler 1",
+          "ntc_2": "Abgleich Fühler 2",
+          "ntc_3": "Abgleich Fühler 3",
+          "ntc_4": "Abgleich Fühler 4",
+          "swap_1": "Lüfter 1 Richtung tauschen",
+          "swap_2": "Lüfter 2 Richtung tauschen",
+          "defrost": "Abtauen bei Frost",
+          "defrost_by_flow": "Abtauen nach Luftstrom statt nach festem Abstand"
+        }
+      },
+      "humidity": {
+        "title": "{node}",
+        "description": "Der Boost beginnt über der oberen und endet unter der unteren Feuchte.{error}",
+        "data": {
+          "humidity_boost": "Feuchte-Boost",
+          "boost_on": "Boost ab Feuchte",
+          "boost_off": "Boost bis Feuchte",
+          "boost_overrun": "Nachlauf",
+          "boost_dew_point_gap": "Taupunktabstand zur Außenluft",
+          "boost_strength_present": "Boost-Stärke mit Anwesenheit",
+          "boost_strength_absent": "Boost-Stärke ohne Anwesenheit",
+          "long_phases_from": "Lange Phasen ab Feuchte",
+          "dry_strength": "Stärke „Entfeuchten“",
+          "turbo_strength": "Stärke „Turbo entfeuchten“"
+        }
+      },
+      "window": {
+        "title": "{node}",
+        "description": "Randtemperatur = außen + Randfaktor × (innen − außen). Reserve = Randtemperatur minus Taupunkt.{error}",
+        "data": {
+          "fog_protection": "Beschlagschutz",
+          "edge_factor": "Fenster-Randfaktor",
+          "fog_reserve": "Beschlaggefahr unter Reserve",
+          "wet_reserve": "Fenster nass unter Reserve",
+          "drying_from": "Fenster trocknen ab Feuchte",
+          "fog_strength": "Stärke gegen Beschlag",
+          "wet_strength": "Stärke bei nassem Fenster",
+          "drying_max": "Fenster trocknen höchstens"
+        }
       }
     },
     "error": {
       "pair_incomplete": "Raumtemperatur und Raumluftfeuchte nur zusammen wählen.",
       "different_devices": "Raumtemperatur und Raumluftfeuchte müssen vom selben Gerät kommen.",
-      "own_device": "Raumtemperatur und Raumluftfeuchte dürfen nicht vom Knoten selbst kommen."
+      "own_device": "Raumtemperatur und Raumluftfeuchte dürfen nicht vom Knoten selbst kommen.",
+      "name_missing": "Name und Zone dürfen nicht leer sein.",
+      "name_too_long": "Name oder Zone ist zu lang (höchstens 40 Byte).",
+      "address_taken": "Diese Adresse hat schon ein anderer Knoten.",
+      "nodes_offline": "Für eine neue Zone müssen alle Knoten verbunden sein.",
+      "write_failed": "Der Knoten hat die Einstellungen nicht übernommen."
     },
     "abort": {
-      "no_nodes": "Keine Lüfterknoten gefunden (ESPHome-Geräte der Komponente luefterknoten)."
+      "no_nodes": "Keine Lüfterknoten gefunden (ESPHome-Geräte der Komponente luefterknoten).",
+      "no_setup_nodes": "Kein verbundener Knoten ab Firmware {firmware}.",
+      "node_failed": "Der Knoten hat nicht geantwortet: {error}"
     }
   },
   "device": {
-    "house": { "name": "Lüftung" },
-    "floor": { "name": "Lüftung {floor}" }
+    "house": {
+      "name": "Lüftung"
+    },
+    "floor": {
+      "name": "Lüftung {floor}"
+    }
   },
   "entity": {
     "sensor": {
-      "nodes_online": { "name": "Knoten verbunden" },
-      "last_send": { "name": "Letzte Sendung" },
-      "coordinator": { "name": "Koordinator" },
-      "air_balance": { "name": "Luftbilanz" },
-      "participants": { "name": "Teilnehmer" },
-      "floor_strength": { "name": "Stärke" }
+      "nodes_online": {
+        "name": "Knoten verbunden"
+      },
+      "last_send": {
+        "name": "Letzte Sendung"
+      },
+      "coordinator": {
+        "name": "Koordinator"
+      },
+      "air_balance": {
+        "name": "Luftbilanz"
+      },
+      "participants": {
+        "name": "Teilnehmer"
+      },
+      "floor_strength": {
+        "name": "Stärke"
+      }
     },
     "binary_sensor": {
-      "warning": { "name": "Warnung" },
-      "address_conflict": { "name": "Adresskonflikt" },
-      "bus_problem": { "name": "Busproblem" }
+      "warning": {
+        "name": "Warnung"
+      },
+      "address_conflict": {
+        "name": "Adresskonflikt"
+      },
+      "bus_problem": {
+        "name": "Busproblem"
+      }
     }
   },
   "issues": {
@@ -102,6 +216,28 @@
     "room_properties_incompatible": {
       "title": "Raumeigenschaften: API nicht kompatibel",
       "description": "Raumeigenschaften hat die kompatible API-Version {compatible}, Lüftungsknoten braucht {expected_compatible}. Lüftungsknoten fragt Raumeigenschaften nicht mehr ab und arbeitet mit den zuletzt gespeicherten Raumdaten (Thermostat, Fenster) weiter; die Knoten werden dort nicht mehr angeboten. Bitte Lüftungsknoten aktualisieren."
+    }
+  },
+  "selector": {
+    "node_type": {
+      "options": {
+        "single": "Single (ein Lüfter)",
+        "twin": "Twin (zwei Lüfter)"
+      }
+    },
+    "sensor_mode": {
+      "options": {
+        "auto": "Automatisch suchen",
+        "on": "An",
+        "off": "Aus"
+      }
+    },
+    "priority": {
+      "options": {
+        "off": "Aus",
+        "auto_only": "Nur Automatik",
+        "always": "Immer"
+      }
     }
   }
 }

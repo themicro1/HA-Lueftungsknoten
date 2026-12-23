@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 import re
+from typing import Any
 
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant, State
@@ -94,6 +95,9 @@ NODE_ENTITIES: dict[str, tuple[str, str]] = {
     "boost": ("switch", "Boost"),
 }
 
+# Ab Firmware 2.12.0 anderer Typ: gilt, sobald es die Entität gibt (die alte kann verwaist im Register stehen)
+NEWER_ENTITIES: dict[str, tuple[str, str]] = {"floor": ("text_sensor", "Stockwerk")}
+
 # ESPHome-Typ -> HA-Domäne
 _TYPE_TO_DOMAIN = {"text_sensor": "sensor", "text_info": "text"}
 
@@ -125,6 +129,8 @@ class Node:
     area_id: str | None
     sw_version: str | None
     entities: dict[str, str] = field(default_factory=dict)
+    # im Knoten gespeicherte Einstellungen (ab Firmware 2.12.0), None = nicht gelesen
+    settings: dict[str, Any] | None = None
 
     def entity_id(self, key: str) -> str | None:
         """Entity-ID der Knoten-Entität ``key`` oder None."""
@@ -180,10 +186,17 @@ class Node:
         return f"floor_{key}" if key == HOUSE_SCOPE else key
 
     def floor_order(self, hass: HomeAssistant) -> int:
-        """Platz des Stockwerks in der Auswahl der Firmware (Reihenfolge der Anzeige)."""
+        """Platz des Stockwerks: Kennung der Zone bzw. Platz in der Auswahl der Firmware (vor 2.12.0)."""
+        if self.settings is not None:
+            return int(self.settings.get("zone", 0))
         state = self.state(hass, "floor")
         options = list(state.attributes.get("options") or []) if state else []
         return options.index(state.state) if state and state.state in options else len(options)
+
+    def address(self, hass: HomeAssistant) -> int | None:
+        """Adresse am Bus, 0 = nicht eingerichtet."""
+        value = self.settings.get("adresse") if self.settings is not None else self.number(hass, "address")
+        return None if value is None else int(value)
 
     def version(self, hass: HomeAssistant) -> tuple[int, int, int] | None:
         """Firmwareversion (aus "Konfiguration", sonst aus dem Geräteregister)."""
@@ -276,6 +289,9 @@ def _map_entities(entries: list[er.RegistryEntry]) -> dict[str, str]:
         entity_id = by_uid.get((esp_type, name)) or by_name.get((domain, name))
         if entity_id is not None:
             result[key] = entity_id
+    for key, uid in NEWER_ENTITIES.items():
+        if uid in by_uid:
+            result[key] = by_uid[uid]
     return result
 
 

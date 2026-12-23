@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from homeassistant.core import HomeAssistant
 
-from .const import ACTION_DIAGNOSE
+from .const import ACTION_CONFIG, ACTION_DIAGNOSE
 from .hub import node_options
 
 if TYPE_CHECKING:
@@ -40,13 +40,13 @@ async def async_get_config_entry_diagnostics(
                 "verbunden": node.available(hass),
                 "busrolle": node.role(hass),
                 "stockwerk": node.value(hass, "floor"),
-                "adresse": node.number(hass, "address"),
+                "adresse": node.address(hass),
                 "eingaenge": node.value(hass, "inputs"),
                 "raumlogik": node.value(hass, "room_logic"),
                 "eigener_raumsensor": node.has_own_room_sensor(hass),
                 "aktionen": {
                     action: node.supports(hass, action)
-                    for action in ("aussenluft", "raumwerte", "anwesenheit", ACTION_DIAGNOSE)
+                    for action in ("aussenluft", "raumwerte", "anwesenheit", ACTION_DIAGNOSE, ACTION_CONFIG)
                 },
                 "optionen": node_options(entry, node.mac),
                 "warnungen": hub.node_warnings(node),
@@ -60,6 +60,7 @@ async def async_get_config_entry_diagnostics(
                     for action, sent in hub.sent.get(node.mac, {}).items()
                 },
                 "entitaeten": dict(sorted(node.entities.items())),
+                "einstellungen": node.settings,
                 "diagnosepuffer": buffers.get(node.mac),
             }
         )

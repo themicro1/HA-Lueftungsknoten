@@ -4,8 +4,8 @@ Home-Assistant-Integration (Custom Component, HACS) für die
 [Lüftungsknoten](https://github.com/themicro1/Lueftungsknoten) – ESPHome-Knoten (ESP32-C6, Thread, RS-485), die
 dezentrale inVENTer-Lüfter mit Wärmerückgewinnung steuern.
 
-> **Status: 0.6.0 (Diagnose auf Abruf).** Senden und Entitäten laufen mit einem echten Knoten. Karten und Abruf sind mit
-> nachgebildeten Werten geprüft, noch nicht mit einem Knoten ab Firmware 2.11.0.
+> **Status: 0.7.0 (Knoten einrichten).** Senden und Entitäten laufen mit einem echten Knoten. Karten, Abruf und
+> Einrichtung sind mit nachgebildeten Werten geprüft, noch nicht mit einem Knoten ab Firmware 2.11.0.
 > Bis zum Umstieg übernimmt eine Automation die Aufgabe: [`beispiele/uebergang-automation.yaml`](beispiele/uebergang-automation.yaml).
 
 ## Aufgabe
@@ -41,11 +41,33 @@ eigene Verbindung zu den Knoten.
 |---|---|
 | Außenluft | Quellen ändern |
 | Knoten einstellen | Knoten wählen, dann **Raumwerte** (Temperatur und Feuchte vom selben Gerät, z. B. Raumthermostat, nicht vom Knoten selbst; bei eigenem Raumsensor als Ersatz) und **Anwesenheit** (Lichter, Bewegungs-/Präsenzmelder, Personen, Zonen …). Vorschlag aus dem Bereich des Knotens. |
+| Knoten einrichten | ab Firmware 2.12.0, siehe [unten](#knoten-einrichten) |
 | Speichern und schließen | übernimmt alle Änderungen |
 
 Knoten erkennt die Integration selbst: ESPHome-Geräte mit Hersteller `eigenbau`, Modell `luefterknoten`
 (`esphome: project`), ersatzweise mit der Entität „Busrolle“. Entitäten werden über ihre `unique_id` gefunden;
 umbenannte Entity-IDs stören nicht. Knoten unter Firmware 2.10.0 werden angezeigt, aber nicht angeschrieben.
+
+## Knoten einrichten
+
+Ab Firmware 2.12.0 laufen alle Knoten mit derselben ESPHome-Datei. Was sie unterscheidet, stellst du unter
+„Konfigurieren“ → „Knoten einrichten“ ein (nur Administratoren). Jede Seite wird beim Absenden **sofort im Knoten**
+gespeichert und gilt auch ohne Home Assistant.
+
+| Seite | Inhalt |
+|---|---|
+| Name, Zone, Adresse, Typ und Sensoren | Name (so heißt danach auch das Gerät in HA, Entity-IDs bleiben), Zone (vorhandene wählen oder neue eintippen), Adresse (im ganzen Haus eindeutig), Single/Twin, gesteckte Sensoren |
+| Fühler abgleichen, Drehrichtung, Abtauen | Abgleich der Temperaturfühler, Richtung je Lüfter tauschen, Abtauen ein/aus |
+| Feuchte-Boost und Entfeuchten / Beschlagschutz | Schwellen und Stärken der Raumlogik |
+| Erkennen, Neu starten | Lüfter 15 s laufen lassen; Neustart |
+
+- **Typ:** Der Knoten schlägt Single oder Twin nach den angeschlossenen Temperaturfühlern vor. Bis zur Bestätigung
+  bleiben die Lüfter aus.
+- **Sensoren:** „Automatisch suchen“ schaltet einen gefundenen Sensor dauerhaft ein. Ausgeschaltete erzeugen keine
+  Fehlermeldungen und keine Entitäten.
+- Nach einer Änderung an Typ oder Sensoren startet der Knoten von selbst neu.
+- Für eine **neue Zone** müssen alle Knoten verbunden sein, damit ihre Kennung am Bus frei ist.
+- Die ESPHome-Aktionen dahinter (`esphome.<knoten>_einstellen` …) prüft Home Assistant nicht auf Adminrechte.
 
 ## Senden
 
@@ -121,11 +143,11 @@ Eigene Entitäten nur dort, wo sie etwas zusammenfassen; die Werte der Knoten bl
 | Lüftung *Stockwerk* | Adresskonflikt | ein Knoten des Stockwerks meldet einen |
 | Lüftung *Stockwerk* | Busproblem | kein oder mehr als ein Koordinator |
 
-**Stockwerke** kommen aus den Knoten (Entität „Stockwerk“), nicht aus der Integration: Für jedes Stockwerk, auf dem
+**Stockwerke** (Zonen) kommen aus den Knoten (Entität „Stockwerk“): Für jedes Stockwerk, auf dem
 ein Knoten mit Adresse arbeitet, entsteht ein Gerät – eines, zwei oder beliebig viele, mit dem Namen, den der Knoten
 meldet. Neue kommen ohne Neustart dazu. Knoten ohne Adresse stehen unter „Ohne Stockwerk“, bis sie eingerichtet sind.
 Arbeitet auf einem Stockwerk kein Knoten mehr, bleibt sein Gerät stehen (nicht verfügbar) und lässt sich auf der
-Geräteseite löschen. Welche Stockwerke zur Auswahl stehen, legt die Firmware fest (2.10.0: Unten und Oben).
+Geräteseite löschen. Firmware vor 2.12.0 kennt nur Unten und Oben, danach sind Namen und Anzahl frei.
 
 Warnungen: nicht verbunden, Firmware < 2.10.0 (nur Hinweis), nicht eingerichtet (Adresse 0), Lüfterfehler,
 Adresskonflikt, Eingänge veraltet („zu alt“ in „Eingänge“), Thread schwach (Linkqualität ≤ 1 oder Signal
@@ -179,7 +201,7 @@ Geräte & Dienste → Lüftungsknoten → ⋮ → Diagnose herunterladen: je Kno
 Bereichsnamen sind nicht enthalten.
 
 Ab Firmware 2.11.0 liest der Download zusätzlich den Puffer jedes Knotens (`diagnosepuffer`): Livewerte, Verlauf alle
-30 s, jede Phase und Thread-Werte alle 5 min, jeweils die letzten 24 h seit dem letzten Neustart des Knotens. Diese
+30 s, jede Phase und Thread-Werte alle 5 min, jeweils die letzten 24 h seit dem letzten Neustart des Knotens, und ab 2.12.0 alle Einstellungen. Diese
 Werte belasten weder Funk noch Recorder, solange niemand sie abruft.
 
 Karte und Download geben die Werte nur an Administratoren. Die ESPHome-Aktion `esphome.<knoten>_diagnose` selbst prüft

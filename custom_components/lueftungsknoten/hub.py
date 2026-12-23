@@ -26,6 +26,7 @@ from homeassistant.util import dt as dt_util
 import voluptuous as vol
 
 from .const import (
+    ACTION_CONFIG,
     ACTION_DIAGNOSE,
     ACTION_OUTDOOR,
     ACTION_PRESENCE,
@@ -59,6 +60,7 @@ from .const import (
     WARN_UNCONFIGURED,
 )
 from .node import ESPHOME_DOMAIN, Node, discover_nodes, has_value
+from .node_config import ConfigError, async_read_config
 from .reader import DiagnoseReader
 from .room_properties import RoomPropertiesLink
 
@@ -193,6 +195,7 @@ class LueftungsHub:
         self._role_map: dict[str, str] = {}
         self._lock = asyncio.Lock()
         self.reader = DiagnoseReader(hass)
+        self._settings: dict[str, dict[str, Any]] = {}  # je MAC, zuletzt gelesen
         self.room_properties = RoomPropertiesLink(hass, lambda: self.nodes, self._on_rooms_changed)
         self._force_nodes: set[str] = set()
         self._presence_nodes: set[str] = set()
@@ -236,6 +239,9 @@ class LueftungsHub:
     async def async_setup(self) -> None:
         """Knoten finden, Ereignisse abonnieren, Senden einplanen."""
         self.nodes = discover_nodes(self.hass)
+        self.hass.async_create_background_task(
+            self._async_initial_settings(), "lueftungsknoten_settings", eager_start=False
+        )
         await self.room_properties.async_start()
         self._subscribe_states()
         self._unsubs.append(async_track_time_interval(self.hass, self._async_periodic, SEND_INTERVAL))
@@ -305,10 +311,12 @@ class LueftungsHub:
         service = str(event.data.get("service", ""))
         for node in self.nodes.values():
             if service in {
-                node.service_name(a) for a in (ACTION_OUTDOOR, ACTION_ROOM, ACTION_PRESENCE, ACTION_DIAGNOSE)
+                node.service_name(a)
+                for a in (ACTION_OUTDOOR, ACTION_ROOM, ACTION_PRESENCE, ACTION_DIAGNOSE, ACTION_CONFIG)
             }:
                 # Knoten gerade (neu) verbunden, z. B. nach OTA auf 2.10.0
                 self._force_nodes.add(node.mac)
+                self._settings.pop(node.mac, None)  # neu lesen
                 self._rediscover_debouncer.async_schedule_call()
 
     @callback
@@ -320,6 +328,7 @@ class LueftungsHub:
 
     async def _async_rediscover(self) -> None:
         self.nodes = discover_nodes(self.hass)
+        await self.async_refresh_settings()
         self.room_properties.nodes_changed()
         self._subscribe_states()
         self._notify()
@@ -327,6 +336,41 @@ class LueftungsHub:
             forced = set(self._force_nodes)
             self._force_nodes.clear()
             await self.async_send(only=forced, force=True)
+
+    async def _async_initial_settings(self) -> None:
+        await self.async_refresh_settings()
+        self._notify()
+
+    async def async_refresh_settings(self) -> None:
+        """Einstellungen der Knoten ab Firmware 2.12.0 lesen, soweit noch nicht bekannt."""
+        missing = [
+            node
+            for mac, node in self.nodes.items()
+            if mac not in self._settings and node.supports(self.hass, ACTION_CONFIG)
+        ]
+        results = await asyncio.gather(
+            *(async_read_config(self.hass, node) for node in missing), return_exceptions=True
+        )
+        for node, result in zip(missing, results, strict=True):
+            if isinstance(result, ConfigError):
+                _LOGGER.debug("Einstellungen nicht gelesen: %s", result)
+            elif isinstance(result, BaseException):
+                raise result
+            else:
+                self.async_settings_read(node, result["werte"])
+        for mac, node in self.nodes.items():
+            node.settings = self._settings.get(mac)
+
+    @callback
+    def async_settings_read(self, node: Node, settings: dict[str, Any]) -> None:
+        """Einstellungen merken; ein Gerät ohne eigenen Namen in HA heißt wie im Knoten gespeichert."""
+        self._settings[node.mac] = settings
+        node.settings = settings
+        dev_reg = dr.async_get(self.hass)
+        device = dev_reg.async_get(node.device_id)
+        if (name := settings.get("name")) and device is not None and device.name_by_user is None:
+            dev_reg.async_update_device(device.id, name_by_user=name)
+            node.name = name
 
     @callback
     def _subscribe_states(self) -> None:
