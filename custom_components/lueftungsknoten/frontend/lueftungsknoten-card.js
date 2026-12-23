@@ -7,7 +7,7 @@
  * aus hass.states. Keine Abhängigkeiten, kein Build-Schritt.
  */
 
-const CARD_VERSION = "0.7.0";
+const CARD_VERSION = "0.7.1";
 
 const TEXT = {
   de: {

@@ -173,3 +173,22 @@ async def test_service_appears_after_update(hass: HomeAssistant) -> None:
     async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=6))
     await hass.async_block_till_done()
     assert calls_of(node, "aussenluft") == [{"temperatur": 5.0, "feuchte": 70.0}]
+
+
+async def test_renamed_node_keeps_old_service_names(hass: HomeAssistant) -> None:
+    """Nach dem Umbenennen gelten die alten Dienstnamen, bis ESPHome die neuen anmeldet."""
+    hass.states.async_set("sensor.outdoor_t", "5")
+    hass.states.async_set("sensor.outdoor_rh", "70")
+    node = add_node(hass, "x-1-lueftung-000001", MAC_A)
+    other = add_node(hass, "x-2-lueftung-000002", MAC_B, role="Teilnehmer")
+    entry = next(e for e in hass.config_entries.async_entries("esphome") if e.unique_id == MAC_A)
+    hass.config_entries.async_update_entry(entry, data={"device_name": "lueftung-000001"})
+    integration = await setup_integration(hass)
+    assert calls_of(node, "aussenluft") == [{"temperatur": 5.0, "feuchte": 70.0}]
+    assert calls_of(other, "aussenluft") == []
+
+    hub_node = integration.runtime_data.nodes[MAC_A]
+    assert hub_node.service_name(hass, "aussenluft") == "x_1_lueftung_000001_aussenluft"
+    node.name = "lueftung-000001"
+    register_node_service(hass, node, "aussenluft")
+    assert hub_node.service_name(hass, "aussenluft") == "lueftung_000001_aussenluft"

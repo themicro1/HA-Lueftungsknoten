@@ -236,17 +236,27 @@ class Node:
             return False
         return self.has_room_logic()
 
-    def service_name(self, action: str) -> str | None:
-        """Dienstname der ESPHome-Aktion (ohne Domäne)."""
+    def service_name(self, hass: HomeAssistant, action: str) -> str | None:
+        """Dienstname der ESPHome-Aktion (ohne Domäne).
+
+        Heißt der Knoten nach einem Flash anders, führt Home Assistant seine Aktionen unter dem alten Namen
+        weiter, bis der ESPHome-Eintrag neu geladen wird. Beide Namen enden auf die letzten
+        sechs Stellen der MAC.
+        """
         if not self.esphome_name:
             return None
-        return f"{self.esphome_name.replace('-', '_')}_{action}"
+        name = f"{self.esphome_name.replace('-', '_')}_{action}"
+        if hass.services.has_service(ESPHOME_DOMAIN, name):
+            return name
+        suffix = f"_{self.mac.replace(':', '')[-6:]}_{action}"
+        services = hass.services.async_services_for_domain(ESPHOME_DOMAIN)
+        return next((service for service in services if service.endswith(suffix)), name)
 
     def supports(self, hass: HomeAssistant, action: str) -> bool:
         """Knoten kann ``action`` jetzt empfangen (Firmware ≥ 2.10.0, Dienst registriert)."""
         if not self.firmware_ok(hass):
             return False
-        service = self.service_name(action)
+        service = self.service_name(hass, action)
         return service is not None and hass.services.has_service(ESPHOME_DOMAIN, service)
 
     def has_own_room_sensor(self, hass: HomeAssistant) -> bool:

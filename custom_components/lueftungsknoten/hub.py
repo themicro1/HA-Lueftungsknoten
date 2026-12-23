@@ -319,7 +319,7 @@ class LueftungsHub:
         service = str(event.data.get("service", ""))
         for node in self.nodes.values():
             if service in {
-                node.service_name(a)
+                node.service_name(self.hass, a)
                 for a in (ACTION_OUTDOOR, ACTION_ROOM, ACTION_PRESENCE, ACTION_DIAGNOSE, ACTION_CONFIG)
             }:
                 # Knoten gerade (neu) verbunden, z. B. nach OTA auf 2.10.0
@@ -507,7 +507,7 @@ class LueftungsHub:
             and (dt_util.utcnow() - prev.time).total_seconds() < CHANGE_COOLDOWN
         ):
             return False  # gerade eben genau so gesendet
-        service = node.service_name(action)
+        service = node.service_name(self.hass, action)
         assert service is not None
         try:
             async with asyncio.timeout(SERVICE_TIMEOUT):

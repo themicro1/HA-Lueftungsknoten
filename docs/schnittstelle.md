@@ -34,6 +34,11 @@ aus `d-4-lueftung-bb3884` wird `esphome.d_4_lueftung_bb3884_aussenluft`, die Ent
 `sensor.d_4_luftung_bb3884_…`). Zuverlässig ist der Knotenname aus dem ESPHome-Gerätenamen bzw. dem
 Config-Entry der ESPHome-Integration.
 
+Ändert sich der Knotenname durch einen Flash (z. B. Wechsel auf die gemeinsame ESPHome-Datei), behält Home Assistant die
+Aktionen unter dem alten Namen, bis der ESPHome-Eintrag neu geladen oder HA neu gestartet wird. Die Integration findet
+sie dann über die letzten sechs Stellen der MAC, auf die alte wie neue Namen enden. Eigene Automationen mit
+`esphome.<knoten>_…` brauchen nach dem Neuladen den neuen Namen.
+
 | Aktion | Felder | Ziel |
 |---|---|---|
 | `aussenluft` | `temperatur: float` (°C), `feuchte: float` (% rF) | Koordinator je Bus |
