@@ -84,7 +84,7 @@ def supports_setup(hass: HomeAssistant, node: Node) -> bool:
 async def _async_call(
     hass: HomeAssistant, node: Node, action: str, data: dict[str, Any], answer: bool
 ) -> Any:
-    service = node.service_name(action)
+    service = node.service_name(hass, action)
     if service is None or not node.supports(hass, action):
         raise ConfigError(f"{node.name}: nicht verbunden oder Firmware unter {SETTINGS_FIRMWARE}")
     try:

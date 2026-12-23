@@ -135,7 +135,7 @@ class DiagnoseReader:
     async def _async_call(self, node: Node, part: str, start: int = 0) -> dict[str, Any]:
         if not node.supports(self.hass, ACTION_DIAGNOSE):
             raise ReadError(f"{node.name}: Firmware ohne Diagnose auf Abruf (ab 2.11.0) oder nicht verbunden")
-        service = node.service_name(ACTION_DIAGNOSE)
+        service = node.service_name(self.hass, ACTION_DIAGNOSE)
         assert service is not None
         try:
             async with asyncio.timeout(READ_TIMEOUT):
