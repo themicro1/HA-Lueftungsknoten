@@ -99,7 +99,7 @@ Optional, ab Raumeigenschaften 0.4.0 (`ha_room_properties`, API current 4 / comp
 
 - Gelesen über `custom_components.ha_room_properties.api.query()` (Abfrage nach Namen, `API_VERSION` ≥ 2):
   `query(hass, "climate", ["climate_entity"], area_id=…, include_shared=False)` (Raumwerte aus
-  `current_temperature`/`current_humidity` dieser Entität, wenn im Options-Flow nichts gewählt ist) und
+  `current_temperature`/`current_humidity` dieser Entität, wenn am Knoten nichts gewählt ist) und
   `query(hass, "window", ["name", "kind", "contacts", "covers", "actuators"], area_id=…)`; neu gelesen bei
   `SIGNAL_UPDATED`. Ältere Raumeigenschaften (typisierte API) werden nicht benutzt.
 - API-Versionen: `api.check_version(4, 3)` („ok“, „newer“, „incompatible“), sonst

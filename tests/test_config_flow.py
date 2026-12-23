@@ -9,7 +9,6 @@ from homeassistant.helpers import area_registry as ar, device_registry as dr, en
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.lueftungsknoten.const import (
-    CONF_NODES,
     CONF_OUTDOOR_HUMIDITY,
     CONF_OUTDOOR_TEMPERATURE,
     CONF_PRESENCE,
@@ -17,14 +16,15 @@ from custom_components.lueftungsknoten.const import (
     CONF_ROOM_TEMPERATURE,
     DOMAIN,
 )
+from custom_components.lueftungsknoten.entries import node_options
 
-from .conftest import add_node, setup_integration
+from .conftest import add_node, node_entry, setup_integration
 
 MAC_A = "aa:bb:cc:00:00:01"
 
 
 async def test_user_flow(hass: HomeAssistant) -> None:
-    """Einrichtung mit Außenluft-Quellen; zweite Einrichtung wird abgelehnt."""
+    """Einrichtung mit Außenluft-Quellen; danach lassen sich nur noch Knoten hinzufügen."""
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
     assert result["type"] is FlowResultType.FORM
     result = await hass.config_entries.flow.async_configure(
@@ -37,7 +37,7 @@ async def test_user_flow(hass: HomeAssistant) -> None:
     await hass.async_block_till_done()
 
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
-    assert result["type"] is FlowResultType.ABORT
+    assert (result["type"], result["reason"]) == (FlowResultType.ABORT, "no_new_nodes")
 
 
 def _thermostat(hass: HomeAssistant, area_id: str) -> tuple[str, str]:
@@ -65,11 +65,11 @@ async def test_options_node_with_suggestion(hass: HomeAssistant) -> None:
     add_node(hass, "x-1-lueftung-000001", MAC_A, area_id=area.id)
     entry = await setup_integration(hass)
 
-    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_init(node_entry(hass, MAC_A).entry_id)
     assert result["type"] is FlowResultType.MENU
-    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "node"})
-    assert result["step_id"] == "node"
-    result = await hass.config_entries.options.async_configure(result["flow_id"], {"node": MAC_A})
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "node_settings"}
+    )
     assert result["step_id"] == "node_settings"
     suggested = {str(key): key.description.get("suggested_value") for key in result["data_schema"].schema}
     assert suggested[CONF_ROOM_TEMPERATURE] == temp
@@ -88,7 +88,7 @@ async def test_options_node_with_suggestion(hass: HomeAssistant) -> None:
     # sofort gespeichert, auch wenn das Fenster jetzt geschlossen wird
     hass.config_entries.options.async_abort(result["flow_id"])
     await hass.async_block_till_done()
-    assert entry.options[CONF_NODES][MAC_A] == {
+    assert node_entry(hass, MAC_A).options == {
         CONF_PRESENCE: [light],
         CONF_ROOM_TEMPERATURE: temp,
         CONF_ROOM_HUMIDITY: hum,
@@ -101,10 +101,11 @@ async def test_options_node_with_own_sensor(hass: HomeAssistant) -> None:
     area = ar.async_get(hass).async_create("Raum X")
     temp, hum, _light = _thermostat(hass, area.id)
     node = add_node(hass, "x-1-lueftung-000001", MAC_A, room_sensor=True, area_id=area.id)
-    entry = await setup_integration(hass)
-    result = await hass.config_entries.options.async_init(entry.entry_id)
-    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "node"})
-    result = await hass.config_entries.options.async_configure(result["flow_id"], {"node": MAC_A})
+    await setup_integration(hass)
+    result = await hass.config_entries.options.async_init(node_entry(hass, MAC_A).entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "node_settings"}
+    )
     assert result["step_id"] == "node_own_sensor"
     suggested = {str(key): key.description.get("suggested_value") for key in result["data_schema"].schema}
     assert suggested[CONF_ROOM_TEMPERATURE] == temp
@@ -119,7 +120,7 @@ async def test_options_node_with_own_sensor(hass: HomeAssistant) -> None:
     )
     assert result["type"] is FlowResultType.MENU
     await hass.async_block_till_done()
-    assert entry.options[CONF_NODES][MAC_A][CONF_ROOM_TEMPERATURE] == temp
+    assert node_entry(hass, MAC_A).options[CONF_ROOM_TEMPERATURE] == temp
 
 
 async def test_every_page_saves(hass: HomeAssistant) -> None:
@@ -127,15 +128,15 @@ async def test_every_page_saves(hass: HomeAssistant) -> None:
     add_node(hass, "x-1-lueftung-000001", MAC_A)
     entry = await setup_integration(hass)
     flow = hass.config_entries.options
-    result = await flow.async_init(entry.entry_id)
+    result = await flow.async_init(node_entry(hass, MAC_A).entry_id)
     for presence in (["light.a"], ["light.b"]):
-        result = await flow.async_configure(result["flow_id"], {"next_step_id": "node"})
-        result = await flow.async_configure(result["flow_id"], {"node": MAC_A})
+        result = await flow.async_configure(result["flow_id"], {"next_step_id": "node_settings"})
         result = await flow.async_configure(result["flow_id"], {CONF_PRESENCE: presence})
         await hass.async_block_till_done()
-        assert entry.options[CONF_NODES][MAC_A][CONF_PRESENCE] == presence
-        assert entry.runtime_data.entry.options[CONF_NODES][MAC_A][CONF_PRESENCE] == presence
+        assert node_entry(hass, MAC_A).options[CONF_PRESENCE] == presence
+        assert node_options(hass, MAC_A)[CONF_PRESENCE] == presence
         assert entry.runtime_data._presence_map == {presence[0]: {MAC_A}}
+    result = await flow.async_init(entry.entry_id)
     result = await flow.async_configure(result["flow_id"], {"next_step_id": "outdoor"})
     result = await flow.async_configure(result["flow_id"], {CONF_OUTDOOR_TEMPERATURE: "sensor.neu"})
     await hass.async_block_till_done()

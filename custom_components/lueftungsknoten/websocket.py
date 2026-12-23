@@ -10,12 +10,8 @@ from homeassistant.helpers import entity_registry as er
 import voluptuous as vol
 
 from .const import DOMAIN
+from .entries import loaded_hub
 from .reader import ReadError
-
-
-def _hub(hass: HomeAssistant):
-    entries = hass.config_entries.async_loaded_entries(DOMAIN)
-    return entries[0].runtime_data if entries else None
 
 
 def _own_entities(hass: HomeAssistant, entry_id: str) -> dict[str, str]:
@@ -30,7 +26,7 @@ def _own_entities(hass: HomeAssistant, entry_id: str) -> dict[str, str]:
 
 def build_overview(hass: HomeAssistant) -> dict[str, Any] | None:
     """Übersicht für die Karte (None ohne eingerichtete Integration)."""
-    hub = _hub(hass)
+    hub = loaded_hub(hass)
     if hub is None:
         return None
     data = hub.overview()
@@ -67,7 +63,7 @@ def ws_overview(hass: HomeAssistant, connection: websocket_api.ActiveConnection,
 @callback
 def ws_subscribe(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
     """Übersicht abonnieren: sendet sie neu, sobald sich etwas daran ändert."""
-    hub = _hub(hass)
+    hub = loaded_hub(hass)
     if hub is None:
         connection.send_error(msg["id"], "not_loaded", "Integration Lüftungsknoten ist nicht eingerichtet")
         return
@@ -91,7 +87,7 @@ def ws_subscribe(hass: HomeAssistant, connection: websocket_api.ActiveConnection
 @websocket_api.async_response
 async def ws_live(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
     """Livewerte eines Knotens lesen (Diagnose, nur für Administratoren)."""
-    hub = _hub(hass)
+    hub = loaded_hub(hass)
     node = hub.nodes.get(msg["mac"]) if hub else None
     if node is None:
         connection.send_error(msg["id"], "not_found", "Knoten nicht gefunden")

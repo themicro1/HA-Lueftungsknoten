@@ -10,8 +10,9 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv, device_registry as dr
 from homeassistant.helpers.typing import ConfigType
 
-from .const import CARD_URL, DOMAIN, HOUSE_SCOPE, VERSION
+from .const import CARD_URL, CONF_NODES, DOMAIN, HOUSE_SCOPE, VERSION
 from .entity import async_register_house
+from .entries import async_import_nodes, async_setup_node_device, is_node_entry
 from .hub import LueftungsHub
 from .websocket import async_register_websocket
 
@@ -19,6 +20,7 @@ PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.SENSOR]
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
+# Nur der Eintrag des Hauses hat einen Hub; Einträge der Knoten halten ihre Optionen und ihr Gerät
 type LueftungsConfigEntry = ConfigEntry[LueftungsHub]
 
 
@@ -45,13 +47,19 @@ async def _async_register_card(hass: HomeAssistant) -> None:
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: LueftungsConfigEntry) -> bool:
-    """Hub starten und Plattformen laden."""
+    """Haus: Hub starten und Plattformen laden. Knoten: Gerät anlegen; der Hub bemerkt den Eintrag selbst."""
+    if is_node_entry(entry):
+        async_setup_node_device(hass, entry)
+        return True
     hub = LueftungsHub(hass, entry)
     await hub.async_setup()
     entry.runtime_data = hub
     entry.async_on_unload(entry.add_update_listener(_async_options_updated))
     async_register_house(hub)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    if CONF_NODES in entry.options:
+        # Nicht abwarten: Die neuen Einträge lassen sich erst einrichten, wenn die Integration geladen ist
+        entry.async_create_background_task(hass, async_import_nodes(hass, entry), "lueftungsknoten_import")
     return True
 
 
@@ -62,7 +70,9 @@ async def _async_options_updated(hass: HomeAssistant, entry: LueftungsConfigEntr
 async def async_remove_config_entry_device(
     hass: HomeAssistant, entry: LueftungsConfigEntry, device: dr.DeviceEntry
 ) -> bool:
-    """Gerät einer Zone darf gelöscht werden, wenn dort kein Knoten mehr arbeitet."""
+    """Gerät einer Zone darf gelöscht werden, wenn dort kein Knoten mehr arbeitet. Knoten: Eintrag löschen."""
+    if is_node_entry(entry):
+        return False
     hub = entry.runtime_data
     prefix = f"{entry.entry_id}_"
     scopes = {value.removeprefix(prefix) for domain, value in device.identifiers if domain == DOMAIN}
@@ -75,6 +85,8 @@ async def async_remove_config_entry_device(
 
 async def async_unload_entry(hass: HomeAssistant, entry: LueftungsConfigEntry) -> bool:
     """Entry entladen."""
+    if is_node_entry(entry):
+        return True
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unloaded:
         await entry.runtime_data.async_unload()

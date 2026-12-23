@@ -5,17 +5,18 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from homeassistant.const import CONF_MAC
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.lueftungsknoten.const import (
-    CONF_NODES,
     CONF_OUTDOOR_HUMIDITY,
     CONF_OUTDOOR_TEMPERATURE,
     DOMAIN,
 )
+from custom_components.lueftungsknoten.node import discover_nodes
 
 
 @pytest.fixture(autouse=True)
@@ -153,14 +154,20 @@ def calls_of(node: FakeNode, action: str) -> list[dict[str, Any]]:
     return [data for name, data in node.calls if name == action]
 
 
+def node_entry(hass: HomeAssistant, mac: str) -> MockConfigEntry:
+    """Eintrag eines hinzugefügten Knotens."""
+    return hass.config_entries.async_entry_for_domain_unique_id(DOMAIN, mac)
+
+
 async def setup_integration(
     hass: HomeAssistant,
     *,
     outdoor_temperature: str | None = "sensor.outdoor_t",
     outdoor_humidity: str | None = "sensor.outdoor_rh",
     nodes: dict[str, Any] | None = None,
+    add_nodes: bool = True,
 ) -> MockConfigEntry:
-    """Integration mit Optionen einrichten."""
+    """Haus einrichten; ``add_nodes``: alle vorhandenen Knoten sind schon hinzugefügt (Optionen ``nodes``)."""
     entry = MockConfigEntry(
         domain=DOMAIN,
         unique_id=DOMAIN,
@@ -169,10 +176,17 @@ async def setup_integration(
         options={
             CONF_OUTDOOR_TEMPERATURE: outdoor_temperature,
             CONF_OUTDOOR_HUMIDITY: outdoor_humidity,
-            CONF_NODES: nodes or {},
         },
     )
     entry.add_to_hass(hass)
+    for mac, node in discover_nodes(hass).items() if add_nodes else ():
+        MockConfigEntry(
+            domain=DOMAIN,
+            unique_id=mac,
+            title=node.name,
+            data={CONF_MAC: mac},
+            options=(nodes or {}).get(mac, {}),
+        ).add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     return entry

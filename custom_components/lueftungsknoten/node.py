@@ -402,7 +402,7 @@ def floor_overview(hass: HomeAssistant, area_id: str | None) -> dict[str, Any] |
 
 
 def area_name(hass: HomeAssistant, area_id: str | None) -> str | None:
-    """Name des Bereichs (nur für die Auswahl im Options-Flow)."""
+    """Name des Bereichs (nur für die Auswahl der Knoten)."""
     if area_id is None:
         return None
     area = ar.async_get(hass).async_get_area(area_id)

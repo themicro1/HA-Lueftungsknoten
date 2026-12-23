@@ -11,11 +11,11 @@ from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 
-from custom_components.lueftungsknoten.config_flow import MENU, SETUP_MENU
+from custom_components.lueftungsknoten.config_flow import MENU, NODE_MENU, OFFLINE_MENU
 from custom_components.lueftungsknoten.diagnostics import async_get_config_entry_diagnostics
 from custom_components.lueftungsknoten.node_config import FORMS
 
-from .conftest import FakeNode, add_node, setup_integration
+from .conftest import FakeNode, add_node, node_entry, setup_integration
 
 MAC_A = "aa:bb:cc:00:00:01"
 MAC_B = "aa:bb:cc:00:00:02"
@@ -78,13 +78,10 @@ class FakeSettings:
         self.commands.append(call.data["befehl"])
 
 
-async def _open(hass: HomeAssistant, entry, mac: str, step: str) -> dict[str, Any]:
+async def _open(hass: HomeAssistant, mac: str, step: str) -> dict[str, Any]:
     flow = hass.config_entries.options
-    result = await flow.async_init(entry.entry_id)
-    result = await flow.async_configure(result["flow_id"], {"next_step_id": "setup"})
-    assert result["step_id"] == "setup"
-    result = await flow.async_configure(result["flow_id"], {"node": mac})
-    assert result["type"] is FlowResultType.MENU, result
+    result = await flow.async_init(node_entry(hass, mac).entry_id)
+    assert (result["type"], result["step_id"]) == (FlowResultType.MENU, "node_menu"), result
     return await flow.async_configure(result["flow_id"], {"next_step_id": step})
 
 
@@ -98,9 +95,9 @@ async def test_new_node(hass: HomeAssistant) -> None:
     b = add_node(hass, "lueftung-000002", MAC_B, version="2.12.0")
     new = FakeSettings(hass, a)
     FakeSettings(hass, b, zone=0, zone_name="Keller", adresse=1, typ=1)
-    entry = await setup_integration(hass)
+    await setup_integration(hass)
 
-    result = await _open(hass, entry, MAC_A, "identity")
+    result = await _open(hass, MAC_A, "identity")
     assert result["description_placeholders"]["found"] == "SHT45"
     assert result["description_placeholders"]["suggestion"] == "Twin"
     suggested = _suggested(result)
@@ -122,7 +119,8 @@ async def test_new_node(hass: HomeAssistant) -> None:
     assert not new.written
     result = await flow.async_configure(result["flow_id"], {**data, "address": 2})
     assert result["type"] is FlowResultType.MENU
-    assert result["step_id"] == "init"
+    assert result["step_id"] == "node_offline"  # startet neu
+    assert node_entry(hass, MAC_A).title == "D 4"
     assert new.written == [
         {
             "name": "D 4",
@@ -146,8 +144,8 @@ async def test_new_zone(hass: HomeAssistant) -> None:
     b = add_node(hass, "lueftung-000002", MAC_B, version="2.12.0")
     first = FakeSettings(hass, a, name="A", zone=1, adresse=3, typ=1)
     other = FakeSettings(hass, b, zone=2, zone_name="Dach", adresse=4, typ=1)
-    entry = await setup_integration(hass)
-    result = await _open(hass, entry, MAC_A, "identity")
+    await setup_integration(hass)
+    result = await _open(hass, MAC_A, "identity")
     suggested = _suggested(result)
     assert (suggested["zone"], suggested["address"], suggested["type"]) == ("Oben", 3, "single")
     flow = hass.config_entries.options
@@ -161,7 +159,7 @@ async def test_new_zone(hass: HomeAssistant) -> None:
     other.offline = False
     result = await flow.async_configure(result["flow_id"], data)
     # ohne Änderung an Typ und Sensoren kein Neustart, weiter im Menü des Knotens
-    assert result["step_id"] == "setup_menu"
+    assert result["step_id"] == "node_menu"
     assert first.values["zone"] == 3
     assert first.values["zone_name"] == "Anbau"
     assert first.commands == []
@@ -173,8 +171,8 @@ async def test_older_firmware_blocks_address(hass: HomeAssistant) -> None:
     b = add_node(hass, "x-2-lueftung-000002", MAC_B, version="2.10.2", zone="Oben")
     hass.states.async_set(b.eid("Adresse"), "14.0")
     FakeSettings(hass, a, name="A", zone=1, adresse=3, typ=1)
-    entry = await setup_integration(hass)
-    result = await _open(hass, entry, MAC_A, "identity")
+    await setup_integration(hass)
+    result = await _open(hass, MAC_A, "identity")
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {**_suggested(result), "address": 14}
     )
@@ -185,20 +183,20 @@ async def test_settings_forms(hass: HomeAssistant) -> None:
     """Alle Formulare: Werte lesen und unverändert zurückschreiben; Ablehnung bleibt sichtbar."""
     a = add_node(hass, "lueftung-000001", MAC_A, version="2.12.0")
     node = FakeSettings(hass, a, name="A", adresse=3, typ=2, beschlagschutz=1)
-    entry = await setup_integration(hass)
+    await setup_integration(hass)
     flow = hass.config_entries.options
     for step, form in FORMS.items():
         before = dict(node.values)
-        result = await _open(hass, entry, MAC_A, step)
+        result = await _open(hass, MAC_A, step)
         assert result["step_id"] == step
         suggested = _suggested(result)
         assert set(suggested) == set(form)
         result = await flow.async_configure(result["flow_id"], suggested)
-        assert result["step_id"] == "setup_menu"
+        assert result["step_id"] == "node_menu"
         assert set(node.written[-1]) == {s.key for s in form.values()}
         assert node.values == {**before, "ntc1_abgleich": 0.1}
 
-    result = await _open(hass, entry, MAC_A, "calibration")
+    result = await _open(hass, MAC_A, "calibration")
     node.reject = {"ntc1_abgleich": "außerhalb des Bereichs"}
     result = await flow.async_configure(result["flow_id"], {**_suggested(result), "ntc_1": 2})
     assert result["errors"] == {"base": "write_failed"}
@@ -210,35 +208,28 @@ async def test_single_hides_second_fan(hass: HomeAssistant) -> None:
     """Single: keine Felder für den zweiten Lüfter."""
     a = add_node(hass, "lueftung-000001", MAC_A, version="2.12.0")
     FakeSettings(hass, a, name="A", adresse=3, typ=1)
-    entry = await setup_integration(hass)
-    result = await _open(hass, entry, MAC_A, "calibration")
+    await setup_integration(hass)
+    result = await _open(hass, MAC_A, "calibration")
     assert {"ntc_3", "ntc_4", "swap_2"}.isdisjoint(_suggested(result))
 
 
 async def test_commands_and_errors(hass: HomeAssistant) -> None:
-    """Erkennen/Neustart; nicht erreichbarer Knoten; keine passende Firmware."""
+    """Erkennen/Neustart; nicht erreichbarer Knoten: nur Raumwerte, bis er wieder antwortet."""
     a = add_node(hass, "lueftung-000001", MAC_A, version="2.12.0")
     node = FakeSettings(hass, a, name="A", adresse=3, typ=1)
-    entry = await setup_integration(hass)
-    for step in ("identify", "restart"):
-        assert (await _open(hass, entry, MAC_A, step))["step_id"] == "init"
+    await setup_integration(hass)
+    assert (await _open(hass, MAC_A, "identify"))["step_id"] == "node_menu"
+    assert (await _open(hass, MAC_A, "restart"))["step_id"] == "node_offline"
     assert node.commands == ["erkennen", "neustart"]
     node.offline = True
     flow = hass.config_entries.options
-    result = await flow.async_init(entry.entry_id)
-    result = await flow.async_configure(result["flow_id"], {"next_step_id": "setup"})
-    result = await flow.async_configure(result["flow_id"], {"node": MAC_A})
-    assert (result["type"], result["reason"]) == (FlowResultType.ABORT, "node_failed")
-
-
-async def test_no_node_with_setup(hass: HomeAssistant) -> None:
-    """Nur ältere Knoten: Hinweis statt leerer Auswahl."""
-    add_node(hass, "x-1-lueftung-000001", MAC_A, version="2.11.0")
-    entry = await setup_integration(hass)
-    flow = hass.config_entries.options
-    result = await flow.async_init(entry.entry_id)
-    result = await flow.async_configure(result["flow_id"], {"next_step_id": "setup"})
-    assert (result["type"], result["reason"]) == (FlowResultType.ABORT, "no_setup_nodes")
+    result = await flow.async_init(node_entry(hass, MAC_A).entry_id)
+    assert (result["step_id"], result["menu_options"]) == ("node_offline", OFFLINE_MENU)
+    node.offline = False
+    result = await flow.async_configure(result["flow_id"], {"next_step_id": "node_menu"})
+    assert (result["step_id"], result["menu_options"]) == ("node_menu", NODE_MENU)
+    result = await flow.async_configure(result["flow_id"], {"next_step_id": "done"})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
 
 
 async def test_name_order_and_diagnostics(hass: HomeAssistant) -> None:
@@ -274,7 +265,11 @@ def test_translations_complete() -> None:
         texts = json.loads((base / file).read_text(encoding="utf-8"))
         steps = texts["options"]["step"]
         assert set(steps["init"]["menu_options"]) == set(MENU)
-        assert set(steps["setup_menu"]["menu_options"]) == set(SETUP_MENU)
+        assert set(steps["node_menu"]["menu_options"]) == set(NODE_MENU)
+        assert set(steps["node_offline"]["menu_options"]) == set(OFFLINE_MENU)
+        for step in ("identity", "node_settings", "node_own_sensor"):
+            assert texts["config"]["step"][step] == steps[step]
+        assert set(texts["config"]["step"]) >= {"user", "node", "confirm"}
         for step, form in FORMS.items():
             assert set(steps[step]["data"]) == set(form)
         assert set(texts["selector"]) == {"node_type", "sensor_mode", "priority"}

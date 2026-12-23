@@ -1,9 +1,10 @@
 {
   "config": {
+    "flow_title": "{name}",
     "step": {
       "user": {
         "title": "Lüftungsknoten",
-        "description": "Gefundene Lüfterknoten: {count}. Die Integration sendet die Außenluft an den Koordinator jedes Busses; er verteilt sie an alle Knoten der Zone. Raumwerte und Anwesenheit je Knoten stellst du danach unter „Konfigurieren“ ein.",
+        "description": "Gefundene Lüfterknoten: {count}. Die Integration sendet die Außenluft an den Koordinator jedes Busses; er verteilt sie an alle Knoten der Zone. Neue Knoten erscheinen danach unter „Entdeckt“ und lassen sich dort hinzufügen.",
         "data": {
           "outdoor_temperature": "Außentemperatur",
           "outdoor_humidity": "Außenluftfeuchte"
@@ -12,41 +13,42 @@
           "outdoor_temperature": "Sensor mit der Außentemperatur (z. B. Wetterstation). Leer = unbekannt.",
           "outdoor_humidity": "Relative Feuchte außen, für den Taupunkt außen. Leer = unbekannt."
         }
-      }
-    },
-    "abort": {
-      "already_configured": "Die Integration ist bereits eingerichtet.",
-      "single_instance_allowed": "Die Integration ist bereits eingerichtet."
-    }
-  },
-  "options": {
-    "step": {
-      "init": {
-        "title": "Lüftungsknoten",
-        "description": "Jede Seite wird mit „Speichern“ sofort übernommen. Du kannst das Fenster danach jederzeit schließen.",
-        "menu_options": {
-          "outdoor": "Außenluft",
-          "node": "Knoten einstellen",
-          "setup": "Knoten einrichten",
-          "zones": "Zonen umbenennen",
-          "done": "Fertig"
-        }
-      },
-      "outdoor": {
-        "title": "Außenluft",
-        "data": {
-          "outdoor_temperature": "Außentemperatur",
-          "outdoor_humidity": "Außenluftfeuchte"
-        },
-        "submit": "Speichern"
       },
       "node": {
-        "title": "Knoten wählen",
-        "description": "Knoten unter Firmware 2.10.0 werden angezeigt, aber erst nach dem Update angeschrieben.",
+        "title": "Knoten hinzufügen",
+        "description": "Knoten, die ESPHome kennt und die hier noch fehlen.",
         "data": {
           "node": "Knoten"
         },
         "submit": "Weiter"
+      },
+      "confirm": {
+        "title": "{node}",
+        "description": "Lüfterknoten mit Firmware {firmware}. Der Bereich gilt für das Gerät in Home Assistant; daraus kommen das Stockwerk und die Vorschläge für Raumwerte und Anwesenheit.{error}",
+        "data": {
+          "area": "Bereich"
+        },
+        "submit": "Weiter"
+      },
+      "identity": {
+        "title": "{node}",
+        "description": "Am Bus gefundene Sensoren: {found}. Vermuteter Typ nach den angeschlossenen Temperaturfühlern: {suggestion}. Bitte am Gerät prüfen: Solange der Typ nicht bestätigt ist, bleiben die Lüfter aus. Nach einer Änderung an Typ oder Sensoren startet der Knoten neu.{error}",
+        "data": {
+          "name": "Name",
+          "zone": "Zone",
+          "address": "Adresse",
+          "type": "Gerätetyp",
+          "sht45": "SHT45 (Temperatur, Feuchte)",
+          "scd41": "SCD41 (CO₂, Temperatur, Feuchte)",
+          "sgp41": "SGP41 (VOC, NOx)",
+          "sps30": "SPS30 (Feinstaub)"
+        },
+        "data_description": {
+          "name": "Zum Beispiel „D 4“. So heißt danach auch das Gerät in Home Assistant; Entity-IDs bleiben.",
+          "zone": "Knoten am selben Bus. Vorhandene wählen oder einen neuen Namen eintippen, dann entsteht eine neue Zone. Das Stockwerk kommt aus dem Bereich des Geräts in Home Assistant.",
+          "address": "1 bis 14, im ganzen Haus nur einmal."
+        },
+        "submit": "Speichern"
       },
       "node_settings": {
         "title": "{node}",
@@ -73,27 +75,93 @@
           "presence": "Lichter, Bewegungs-/Präsenzmelder, Personen, Zonen … Leer = nicht senden (der Knoten nimmt dann „jemand da“ an)."
         },
         "submit": "Speichern"
+      }
+    },
+    "error": {
+      "pair_incomplete": "Raumtemperatur und Raumluftfeuchte nur zusammen wählen.",
+      "different_devices": "Raumtemperatur und Raumluftfeuchte müssen vom selben Gerät kommen.",
+      "own_device": "Raumtemperatur und Raumluftfeuchte dürfen nicht vom Knoten selbst kommen.",
+      "name_missing": "Name und Zone dürfen nicht leer sein.",
+      "name_too_long": "Name oder Zone ist zu lang (höchstens 40 Byte).",
+      "address_taken": "Diese Adresse hat schon ein anderer Knoten.",
+      "nodes_offline": "Für eine neue Zone müssen alle Knoten verbunden sein.",
+      "write_failed": "Der Knoten hat die Einstellungen nicht übernommen.",
+      "node_failed": "Der Knoten hat nicht geantwortet. Ist er verbunden?"
+    },
+    "abort": {
+      "already_configured": "Bereits hinzugefügt.",
+      "already_in_progress": "Der Knoten wird schon eingerichtet.",
+      "no_new_nodes": "Kein weiterer Lüfterknoten gefunden. Ein neuer Knoten muss zuerst in der ESPHome-Integration hinzugefügt sein.",
+      "node_gone": "Der Knoten ist nicht mehr in der ESPHome-Integration vorhanden."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Lüftungsknoten",
+        "description": "Jede Seite wird mit „Speichern“ sofort übernommen. Du kannst das Fenster danach jederzeit schließen.",
+        "menu_options": {
+          "outdoor": "Außenluft",
+          "zones": "Zonen umbenennen",
+          "done": "Fertig"
+        }
       },
-      "setup": {
-        "title": "Knoten einrichten",
-        "description": "Knoten ab Firmware 2.12.0, die gerade verbunden sind. Änderungen werden sofort im Knoten gespeichert und gelten auch ohne Home Assistant.",
+      "outdoor": {
+        "title": "Außenluft",
         "data": {
-          "node": "Knoten"
+          "outdoor_temperature": "Außentemperatur",
+          "outdoor_humidity": "Außenluftfeuchte"
         },
-        "submit": "Weiter"
+        "submit": "Speichern"
       },
-      "setup_menu": {
+      "node_menu": {
         "title": "{node}",
         "description": "Jede Seite wird mit „Speichern“ sofort übernommen. Du kannst das Fenster danach jederzeit schließen.",
         "menu_options": {
+          "node_settings": "Raumwerte und Anwesenheit",
           "identity": "Name, Zone, Adresse, Typ und Sensoren",
           "calibration": "Fühler abgleichen, Drehrichtung, Abtauen",
           "humidity": "Feuchte-Boost und Entfeuchten",
           "window": "Beschlagschutz",
           "identify": "Erkennen: Lüfter 15 s laufen lassen",
           "restart": "Knoten neu starten",
-          "back": "Zurück"
+          "done": "Fertig"
         }
+      },
+      "node_offline": {
+        "title": "{node}",
+        "description": "Der Knoten antwortet gerade nicht (nicht verbunden oder im Neustart) oder hat eine Firmware unter {firmware}. Seine eigenen Einstellungen lassen sich dann nicht ändern.",
+        "menu_options": {
+          "node_settings": "Raumwerte und Anwesenheit",
+          "node_menu": "Erneut versuchen",
+          "done": "Fertig"
+        }
+      },
+      "node_settings": {
+        "title": "{node}",
+        "description": "Firmware {firmware}. Der Knoten hat keinen eigenen Raumsensor: Temperatur und Feuchte vom selben Gerät wählen (z. B. Raumthermostat). Ohne Auswahl: Thermostat des Raums aus Raumeigenschaften (falls eingerichtet). Anwesenheit: eine gewählte Entität an = jemand da.",
+        "data": {
+          "room_temperature": "Raumtemperatur",
+          "room_humidity": "Raumluftfeuchte",
+          "presence": "Anwesenheit"
+        },
+        "data_description": {
+          "presence": "Lichter, Bewegungs-/Präsenzmelder, Personen, Zonen … Leer = nicht senden (der Knoten nimmt dann „jemand da“ an)."
+        },
+        "submit": "Speichern"
+      },
+      "node_own_sensor": {
+        "title": "{node}",
+        "description": "Firmware {firmware}. Der Knoten misst Raumtemperatur und -feuchte selbst und nimmt diese Werte. Die hier gewählten werden als Ersatz gesendet, falls sein Sensor ausfällt (ab Firmware 2.10.2); beide vom selben Gerät wählen (z. B. Raumthermostat). Ohne Auswahl: Thermostat des Raums aus Raumeigenschaften (falls eingerichtet). Anwesenheit: eine gewählte Entität an = jemand da.",
+        "data": {
+          "room_temperature": "Raumtemperatur",
+          "room_humidity": "Raumluftfeuchte",
+          "presence": "Anwesenheit"
+        },
+        "data_description": {
+          "presence": "Lichter, Bewegungs-/Präsenzmelder, Personen, Zonen … Leer = nicht senden (der Knoten nimmt dann „jemand da“ an)."
+        },
+        "submit": "Speichern"
       },
       "identity": {
         "title": "{node}",
@@ -164,7 +232,7 @@
       },
       "zones": {
         "title": "Zone umbenennen",
-        "description": "Eine Zone sind die Knoten an einem Bus; mit dem Stockwerk in Home Assistant hat sie nichts zu tun. Der neue Name wird sofort in allen Knoten der Zone gespeichert, Entity-IDs bleiben. Eine weitere Zone entsteht, wenn du bei „Knoten einrichten“ einen neuen Namen einträgst.{error}",
+        "description": "Eine Zone sind die Knoten an einem Bus; mit dem Stockwerk in Home Assistant hat sie nichts zu tun. Der neue Name wird sofort in allen Knoten der Zone gespeichert, Entity-IDs bleiben. Eine weitere Zone entsteht, wenn du bei „Name, Zone, Adresse …“ des Knotens einen neuen Namen einträgst.{error}",
         "data": {
           "zone": "Zone",
           "zone_name": "Neuer Name"
@@ -186,10 +254,9 @@
       "zone_old_firmware": "In dieser Zone gibt es Knoten unter Firmware 2.12.0. Erst aktualisieren."
     },
     "abort": {
-      "no_nodes": "Keine Lüfterknoten gefunden (ESPHome-Geräte der Komponente luefterknoten).",
-      "no_setup_nodes": "Kein verbundener Knoten ab Firmware {firmware}.",
       "node_failed": "Der Knoten hat nicht geantwortet: {error}",
-      "no_zones": "Noch keine Zone vorhanden. Zuerst einen Knoten einrichten."
+      "no_zones": "Noch keine Zone vorhanden. Zuerst einen Knoten einrichten.",
+      "node_gone": "Der Knoten ist nicht mehr in der ESPHome-Integration vorhanden."
     }
   },
   "device": {

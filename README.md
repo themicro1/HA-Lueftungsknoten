@@ -4,8 +4,8 @@ Home-Assistant-Integration (Custom Component, HACS) für die
 [Lüftungsknoten](https://github.com/themicro1/Lueftungsknoten) – ESPHome-Knoten (ESP32-C6, Thread, RS-485), die
 dezentrale inVENTer-Lüfter mit Wärmerückgewinnung steuern.
 
-> **Status: 0.7.2 (Knoten einrichten).** Senden und Entitäten laufen mit einem echten Knoten. Karten, Abruf und
-> Einrichtung sind mit nachgebildeten Werten geprüft, noch nicht mit einem Knoten ab Firmware 2.11.0.
+> **Status: 0.8.0 (Knoten unter „Entdeckt“).** Senden, Entitäten und Einrichtung laufen mit einem echten Knoten
+> (Firmware 2.12.0). Das Hinzufügen über „Entdeckt“ ist mit nachgebildeten Knoten geprüft.
 > Bis zum Umstieg übernimmt eine Automation die Aufgabe: [`beispiele/uebergang-automation.yaml`](beispiele/uebergang-automation.yaml).
 
 ## Aufgabe
@@ -33,19 +33,36 @@ eigene Verbindung zu den Knoten.
 
 ## Einrichtung
 
-**Einrichten:** Sensor für Außentemperatur und Außenluftfeuchte wählen (z. B. Wetterstation). Leer = unbekannt.
+**Haus** (einmal, beim Hinzufügen der Integration): Sensor für Außentemperatur und Außenluftfeuchte wählen
+(z. B. Wetterstation). Leer = unbekannt.
 
-**Konfigurieren** (Optionen der Integration):
+**Neuer Knoten:**
 
-| Menüpunkt | Inhalt |
-|---|---|
-| Außenluft | Quellen ändern |
-| Knoten einstellen | Knoten wählen, dann **Raumwerte** (Temperatur und Feuchte vom selben Gerät, z. B. Raumthermostat, nicht vom Knoten selbst; bei eigenem Raumsensor als Ersatz) und **Anwesenheit** (Lichter, Bewegungs-/Präsenzmelder, Personen, Zonen …). Vorschlag aus dem Bereich des Knotens. |
-| Knoten einrichten | ab Firmware 2.12.0, siehe [unten](#knoten-einrichten) |
-| Zonen umbenennen | ab Firmware 2.12.0, siehe [unten](#zonen-und-stockwerke) |
-| Fertig | schließt das Fenster |
+1. Der Knoten erscheint in Home Assistant unter „Entdeckt“ für **ESPHome**. Dort hinzufügen (Verbindung, Schlüssel).
+2. Kurz danach erscheint er unter „Entdeckt“ für **Lüftungsknoten**. Hinzufügen führt durch Bereich, Name, Zone,
+   Adresse, Typ und Sensoren (ab Firmware 2.12.0) und danach durch Raumwerte und Anwesenheit mit Vorschlägen aus
+   dem Bereich.
+
+Danach steht der Knoten mit eigenem Eintrag und Gerät unter „Lüftungsknoten“. Bis dahin schreibt die Integration ihn
+nicht an. „Ignorieren“ blendet ihn dauerhaft aus; „Integration hinzufügen“ → „Lüftungsknoten“ zeigt alle noch
+fehlenden Knoten, auch ignorierte. Den Eintrag löschen nimmt den Knoten nur hier heraus, bei ESPHome bleibt er.
+
+Die Entitäten des Knotens bleiben an seinem ESPHome-Gerät. Neuere Versionen von Home Assistant führen je Integration
+ein eigenes Gerät; Bereich und Name gelten dann für beide, egal an welchem du sie änderst.
+
+**Konfigurieren** gibt es am Eintrag „Lüftungsknoten“ (Haus) und an jedem Knoten:
+
+| Eintrag | Menüpunkt | Inhalt |
+|---|---|---|
+| Haus | Außenluft | Quellen ändern |
+| Haus | Zonen umbenennen | ab Firmware 2.12.0, siehe [unten](#zonen-und-stockwerke) |
+| Knoten | Raumwerte und Anwesenheit | **Raumwerte**: Temperatur und Feuchte vom selben Gerät, z. B. Raumthermostat, nicht vom Knoten selbst; bei eigenem Raumsensor als Ersatz. **Anwesenheit**: Lichter, Bewegungs-/Präsenzmelder, Personen, Zonen … |
+| Knoten | Name, Zone, Adresse … bis Neustart | ab Firmware 2.12.0, siehe [unten](#knoten-einrichten) |
 
 Jede Seite wird mit „Speichern“ sofort übernommen; das Fenster darf danach jederzeit geschlossen werden.
+
+**Update von 0.7 oder älter:** Beim ersten Start bekommt jeder vorhandene Knoten von selbst seinen eigenen Eintrag mit
+den bisherigen Raumwerten und der Anwesenheit. Entitäten, Entity-IDs und Verlauf bleiben.
 
 Knoten erkennt die Integration selbst: ESPHome-Geräte mit Hersteller `eigenbau`, Modell `luefterknoten`
 (`esphome: project`), ersatzweise mit der Entität „Busrolle“. Entitäten werden über ihre `unique_id` gefunden;
@@ -53,8 +70,8 @@ umbenannte Entity-IDs stören nicht. Knoten unter Firmware 2.10.0 werden angezei
 
 ## Knoten einrichten
 
-Ab Firmware 2.12.0 laufen alle Knoten mit derselben ESPHome-Datei. Was sie unterscheidet, stellst du unter
-„Konfigurieren“ → „Knoten einrichten“ ein (nur Administratoren). Jede Seite wird beim Absenden **sofort im Knoten**
+Ab Firmware 2.12.0 laufen alle Knoten mit derselben ESPHome-Datei. Was sie unterscheidet, stellst du beim
+Hinzufügen und später unter „Konfigurieren“ am Knoten ein (nur Administratoren). Jede Seite wird beim Absenden **sofort im Knoten**
 gespeichert und gilt auch ohne Home Assistant.
 
 | Seite | Inhalt |
@@ -82,9 +99,9 @@ gespeichert und gilt auch ohne Home Assistant.
 
 Namen und Anzahl der Zonen sind frei (Firmware ab 2.12.0, ältere kennt nur Unten und Oben):
 
-- **Anlegen:** bei „Knoten einrichten“ einen neuen Namen eintippen. Dafür müssen alle Knoten verbunden sein, damit
+- **Anlegen:** unter „Name, Zone, Adresse …“ des Knotens einen neuen Namen eintippen. Dafür müssen alle Knoten verbunden sein, damit
   die Kennung am Bus frei ist.
-- **Umbenennen:** „Konfigurieren“ → „Zonen umbenennen“. Der Name wird sofort in allen Knoten der Zone gespeichert;
+- **Umbenennen:** „Konfigurieren“ am Haus → „Zonen umbenennen“. Der Name wird sofort in allen Knoten der Zone gespeichert;
   Kennung am Bus, Entity-IDs und Verlauf bleiben.
 - **Entfernen:** alle Knoten einer anderen Zone zuordnen, dann das leere Gerät der Zone löschen.
 
@@ -107,7 +124,7 @@ ab 0.4.0) eingerichtet, arbeiten beide zusammen. Ohne sie läuft alles wie bishe
 
 **Lesen** (je Bereich eines Knotens):
 
-- **Raumwerte:** Ist für einen Knoten im Options-Flow nichts gewählt, kommen Temperatur und
+- **Raumwerte:** Ist für einen Knoten nichts gewählt, kommen Temperatur und
   Feuchte vom Thermostat bzw. der Heizungsgruppe des Raums (Element Heizen/Kühlen, Attribute
   `current_temperature`/`current_humidity` desselben Geräts). Eine eigene Auswahl geht immer vor.
 - **Fenster:** offen/gekippt aus den Kontakten der Fenster des Raums; die Karte zeigt „Fenster offen/gekippt“,
@@ -226,7 +243,7 @@ Home Assistant nicht auf Adminrechte; sie liest nur und ändert nichts.
 
 ## Umstieg von der Übergangs-Automation
 
-1. Integration einrichten, Knoten einstellen.
+1. Integration einrichten, Knoten hinzufügen.
 2. Diagnose prüfen: „gesendet“ zeigt Werte mit `ok: true`; am Knoten zeigt „Eingänge“ die Herkunft „HA“.
 3. Übergangs-Automation ausschalten (nicht löschen), ein paar Tage beobachten, dann löschen.
 
