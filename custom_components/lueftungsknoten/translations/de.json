@@ -23,12 +23,13 @@
     "step": {
       "init": {
         "title": "Lüftungsknoten",
+        "description": "Jede Seite wird mit „Speichern“ sofort übernommen. Du kannst das Fenster danach jederzeit schließen.",
         "menu_options": {
           "outdoor": "Außenluft",
           "node": "Knoten einstellen",
           "setup": "Knoten einrichten",
           "zones": "Zonen umbenennen",
-          "save": "Speichern und schließen"
+          "done": "Fertig"
         }
       },
       "outdoor": {
@@ -36,14 +37,16 @@
         "data": {
           "outdoor_temperature": "Außentemperatur",
           "outdoor_humidity": "Außenluftfeuchte"
-        }
+        },
+        "submit": "Speichern"
       },
       "node": {
         "title": "Knoten wählen",
         "description": "Knoten unter Firmware 2.10.0 werden angezeigt, aber erst nach dem Update angeschrieben.",
         "data": {
           "node": "Knoten"
-        }
+        },
+        "submit": "Weiter"
       },
       "node_settings": {
         "title": "{node}",
@@ -55,7 +58,8 @@
         },
         "data_description": {
           "presence": "Lichter, Bewegungs-/Präsenzmelder, Personen, Zonen … Leer = nicht senden (der Knoten nimmt dann „jemand da“ an)."
-        }
+        },
+        "submit": "Speichern"
       },
       "node_own_sensor": {
         "title": "{node}",
@@ -67,17 +71,20 @@
         },
         "data_description": {
           "presence": "Lichter, Bewegungs-/Präsenzmelder, Personen, Zonen … Leer = nicht senden (der Knoten nimmt dann „jemand da“ an)."
-        }
+        },
+        "submit": "Speichern"
       },
       "setup": {
         "title": "Knoten einrichten",
         "description": "Knoten ab Firmware 2.12.0, die gerade verbunden sind. Änderungen werden sofort im Knoten gespeichert und gelten auch ohne Home Assistant.",
         "data": {
           "node": "Knoten"
-        }
+        },
+        "submit": "Weiter"
       },
       "setup_menu": {
         "title": "{node}",
+        "description": "Jede Seite wird mit „Speichern“ sofort übernommen. Du kannst das Fenster danach jederzeit schließen.",
         "menu_options": {
           "identity": "Name, Zone, Adresse, Typ und Sensoren",
           "calibration": "Fühler abgleichen, Drehrichtung, Abtauen",
@@ -105,7 +112,8 @@
           "name": "Zum Beispiel „D 4“. So heißt danach auch das Gerät in Home Assistant; Entity-IDs bleiben.",
           "zone": "Knoten am selben Bus. Vorhandene wählen oder einen neuen Namen eintippen, dann entsteht eine neue Zone. Das Stockwerk kommt aus dem Bereich des Geräts in Home Assistant.",
           "address": "1 bis 14, im ganzen Haus nur einmal."
-        }
+        },
+        "submit": "Speichern"
       },
       "calibration": {
         "title": "{node}",
@@ -119,7 +127,8 @@
           "swap_2": "Lüfter 2 Richtung tauschen",
           "defrost": "Abtauen bei Frost",
           "defrost_by_flow": "Abtauen nach Luftstrom statt nach festem Abstand"
-        }
+        },
+        "submit": "Speichern"
       },
       "humidity": {
         "title": "{node}",
@@ -135,7 +144,8 @@
           "long_phases_from": "Lange Phasen ab Feuchte",
           "dry_strength": "Stärke „Entfeuchten“",
           "turbo_strength": "Stärke „Turbo entfeuchten“"
-        }
+        },
+        "submit": "Speichern"
       },
       "window": {
         "title": "{node}",
@@ -149,7 +159,8 @@
           "fog_strength": "Stärke gegen Beschlag",
           "wet_strength": "Stärke bei nassem Fenster",
           "drying_max": "Fenster trocknen höchstens"
-        }
+        },
+        "submit": "Speichern"
       },
       "zones": {
         "title": "Zone umbenennen",
@@ -157,7 +168,8 @@
         "data": {
           "zone": "Zone",
           "zone_name": "Neuer Name"
-        }
+        },
+        "submit": "Speichern"
       }
     },
     "error": {
