@@ -43,6 +43,7 @@ class FakeBuffer:
         self.calls: list[dict[str, Any]] = []
         self.error: Exception | None = None
         self.override: dict[str, Any] = {}
+        self.now = 1000
         self.first = 5  # ältere Sätze sind schon überschrieben
         self.records: dict[str, list[bytes]] = {
             "verlauf": [
@@ -66,7 +67,7 @@ class FakeBuffer:
         if self.error:
             raise self.error
         part = call.data["teil"]
-        head = {"format": 1, "teil": part, "jetzt": 1000}
+        head = {"format": 1, "teil": part, "jetzt": self.now}
         if part == "live":
             return {**head, **LIVE, **self.override}
         records = self.records[part]
@@ -207,3 +208,77 @@ async def test_node_does_not_answer(hass: HomeAssistant) -> None:
         await hub.reader.async_live(hub.nodes[MAC_A])
     buffer.error = None
     assert (await hub.reader.async_live(hub.nodes[MAC_A]))["inside_1"] == 20.5
+
+
+async def _history(client: Any, part: str = "verlauf", **data: Any) -> dict[str, Any]:
+    await client.send_json_auto_id({"type": "lueftungsknoten/history", "mac": MAC_A, "part": part, **data})
+    return await client.receive_json()
+
+
+async def test_history_reads_only_new_records(
+    hass: HomeAssistant, hass_ws_client, hass_read_only_access_token, freezer: FrozenDateTimeFactory
+) -> None:
+    """Karte: beim ersten Mal alles, danach nur Neues, nach einem Neustart des Knotens wieder alles."""
+    assert await async_setup_component(hass, "websocket_api", {})
+    buffer = FakeBuffer(hass, add_node(hass, "x-1-lueftung-000001", MAC_A, version="2.11.0"))
+    await setup_integration(hass)
+    client = await hass_ws_client(hass)
+
+    user = await hass_ws_client(hass, hass_read_only_access_token)
+    assert (await _history(user))["error"]["code"] == "unauthorized"
+    assert not buffer.calls
+
+    first = (await _history(client))["result"]
+    assert first["vollstaendig"] is True
+    assert first["spalten"][0] == "zeit"
+    assert len(first["werte"]) == 5
+    calls = len(buffer.calls)
+    seen = {"stand": first["stand"], "after": first["werte"][-1][0]}
+
+    # kurz darauf: aus dem Zwischenspeicher
+    again = (await _history(client, **seen))["result"]
+    assert again == {**first, "vollstaendig": False, "werte": []}
+    assert len(buffer.calls) == calls
+
+    def later() -> None:
+        freezer.tick(30)
+
+    later()
+    buffer.now += 30
+    buffer.records["verlauf"].append(HISTORY.pack(2100, -320, -32768, -32768, 255, 40, 1, 98))
+    new = (await _history(client, **seen))["result"]
+    assert [c["ab"] for c in buffer.calls[calls:]] == [10]
+    assert [row[1] for row in new["werte"]] == [21.0]
+    # eine zweite Karte ohne Stand bekommt alles, ohne dass der Knoten alles neu schickt
+    assert len((await _history(client))["result"]["werte"]) == 6
+    assert len(buffer.calls) == calls + 1
+
+    # Neustart: Zählung beginnt von vorn
+    later()
+    buffer.now, buffer.first = 60, 0
+    buffer.records["verlauf"] = buffer.records["verlauf"][:2]
+    fresh = (await _history(client, **seen))["result"]
+    assert fresh["vollstaendig"] is True
+    assert fresh["stand"] != first["stand"]
+    assert len(fresh["werte"]) == 2
+
+    # Neustart, aber schon mehr Sätze als zuletzt gelesen
+    later()
+    buffer.now = 90
+    buffer.records["verlauf"] = [HISTORY.pack(1900, 0, 0, 0, 0, 0, 0, 0)] * 4
+    freezer.tick(3600)
+    assert len((await _history(client))["result"]["werte"]) == 4
+
+
+async def test_history_errors(hass: HomeAssistant, hass_ws_client) -> None:
+    """Unbekannter Teil oder Knoten, Knoten antwortet nicht."""
+    assert await async_setup_component(hass, "websocket_api", {})
+    buffer = FakeBuffer(hass, add_node(hass, "x-1-lueftung-000001", MAC_A, version="2.11.0"))
+    await setup_integration(hass)
+    client = await hass_ws_client(hass)
+    assert (await _history(client, "unsinn"))["error"]["code"] == "invalid_format"
+    assert (await _history(client, mac="aa:bb:cc:00:00:99"))["error"]["code"] == "not_found"
+    buffer.error = HomeAssistantError("weg")
+    assert (await _history(client))["error"]["code"] == "read_failed"
+    buffer.error = None
+    assert len((await _history(client, "phasen"))["result"]["werte"]) == 2

@@ -4,7 +4,7 @@ Home-Assistant-Integration (Custom Component, HACS) für die
 [Lüftungsknoten](https://github.com/themicro1/Lueftungsknoten) – ESPHome-Knoten (ESP32-C6, Thread, RS-485), die
 dezentrale inVENTer-Lüfter mit Wärmerückgewinnung steuern.
 
-> **Status: 0.8.1 (Knoten unter „Entdeckt“).** Senden, Entitäten und Einrichtung laufen mit einem echten Knoten
+> **Status: 0.9.0 (Diagnosekarte).** Senden, Entitäten und Einrichtung laufen mit einem echten Knoten
 > (Firmware 2.12.0). Das Hinzufügen über „Entdeckt“ ist mit nachgebildeten Knoten geprüft.
 > Bis zum Umstieg übernimmt eine Automation die Aufgabe: [`beispiele/uebergang-automation.yaml`](beispiele/uebergang-automation.yaml).
 
@@ -192,13 +192,14 @@ Adresskonflikt, Eingänge veraltet („zu alt“ in „Eingänge“), Thread sch
 
 ## Karten
 
-Drei Karten, automatisch geladen (keine Ressource von Hand nötig) und in der Kartenauswahl unter „Lüftungsknoten“:
+Vier Karten, automatisch geladen (keine Ressource von Hand nötig) und in der Kartenauswahl unter „Lüftungsknoten“:
 
 | Karte | zeigt |
 |---|---|
 | `custom:lueftungsknoten-house-card` | **Haus** im Schnitt: jedes Stockwerk mit seinen Knoten und der Luftbilanz der Zone, Außenluft, Knoten ohne Stockwerk darunter. Klick auf einen Knoten öffnet seinen Luftweg. |
 | `custom:lueftungsknoten-airflow-card` | **Luftweg** eines Knotens: Wand mit Lüfter und Wärmespeicher, Temperaturen, Wärmerückgewinnung, Fensterrand gegen Taupunkt, Verlauf der Feuchte, Bedienung |
 | `custom:lueftungsknoten-card` | **Liste**: eine Zeile je Knoten; Klick öffnet den Lüfter |
+| `custom:lueftungsknoten-diagnose-card` | **Diagnose** eines Knotens, nur für Administratoren: alle Livewerte, dazu 1, 6 oder 24 Stunden Temperaturen, Wärmerückgewinnung, Phasendauer, Stärke, Luftstrom, Wechselbedarf und Thread, letzte Phasen als Tabelle |
 
 ```yaml
 type: custom:lueftungsknoten-house-card
@@ -223,12 +224,22 @@ type: custom:lueftungsknoten-card
 # show_hrv: true          # Wärmerückgewinnung in den Einzelheiten
 ```
 
+```yaml
+type: custom:lueftungsknoten-diagnose-card
+# node: D 4               # ohne Angabe: Auswahl aller Knoten oben auf der Karte
+# title: Diagnose
+# hours: 6                # Zeitraum beim Öffnen (1–24)
+```
+
 - **Livewerte** (Richtung, Temperaturen, Wärmerückgewinnung und Dauer der letzten Phase) liest die Karte ab Firmware
   2.11.0 direkt vom Knoten, nur für Administratoren und nur solange sie sichtbar ist (Luftweg alle 10 s, Liste mit
   `details` alle 30 s). Alle anderen sehen die 10-Minuten-Werte aus Home Assistant: Mittel der Wärmerückgewinnung,
   Temperaturen als Spanne („16…21°“) und Doppelpfeile im Wechselbetrieb; beim Abtauen und bei fester Richtung stimmt
   die Richtung trotzdem. Mit älterer Firmware kommen die Werte wie bisher aus den Entitäten.
-- **Verlauf** kommt aus dem Recorder und braucht einen eigenen Feuchtesensor am Knoten; sonst entfällt er.
+- **Diagnosekarte** (Firmware ab 2.11.0): Die Kurven kommen aus dem Arbeitsspeicher des Knotens, nicht aus dem
+  Recorder. Beim ersten Öffnen liest die Integration den ganzen Puffer, danach jede Minute nur, was neu ist, und nur
+  solange die Karte sichtbar ist. Nach einem Neustart des Knotens beginnen die Kurven neu.
+- **Verlauf** (Haus, Luftweg) kommt aus dem Recorder und braucht einen eigenen Feuchtesensor am Knoten; sonst entfällt er.
 - **Boost** überlagert die Betriebsart und wird deshalb getrennt geschaltet; bei „Aus“ ist er gesperrt.
 
 ## Diagnose
@@ -241,8 +252,8 @@ Ab Firmware 2.11.0 liest der Download zusätzlich den Puffer jedes Knotens (`dia
 30 s, jede Phase und Thread-Werte alle 5 min, jeweils die letzten 24 h seit dem letzten Neustart des Knotens, und ab 2.12.0 alle Einstellungen. Diese
 Werte belasten weder Funk noch Recorder, solange niemand sie abruft.
 
-Karte und Download geben die Werte nur an Administratoren. Die ESPHome-Aktion `esphome.<knoten>_diagnose` selbst prüft
-Home Assistant nicht auf Adminrechte; sie liest nur und ändert nichts.
+Dieselben Werte zeigt die Diagnosekarte als Kurven. Karten und Download geben sie nur an Administratoren.
+Die ESPHome-Aktion `esphome.<knoten>_diagnose` selbst prüft Home Assistant nicht auf Adminrechte; sie liest nur und ändert nichts.
 
 ## Umstieg von der Übergangs-Automation
 

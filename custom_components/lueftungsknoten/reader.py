@@ -10,9 +10,11 @@ import asyncio
 import base64
 import binascii
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 import struct
 from typing import Any
+from uuid import uuid4
 
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
@@ -24,6 +26,9 @@ from .node import ESPHOME_DOMAIN, Node
 
 READ_TIMEOUT = 10.0  # s je Aufruf
 LIVE_CACHE = 3.0  # s: mehrere offene Karten lösen nur einen Abruf aus
+PART_CACHE = 20.0  # s: ebenso für Verlauf, Phasen und Funk
+KEEP = timedelta(hours=24)  # so weit reicht auch der Puffer des Knotens
+BOOT_TOLERANCE = 60.0  # s: weicht der errechnete Start des Knotens stärker ab, hat er neu gestartet
 MAX_BLOCKS = 40  # mehr Antworten braucht kein Teil (Verlauf: 12)
 
 # Feld der Antwort "live" -> Schlüssel der Karte (wie in node.NODE_ENTITIES)
@@ -123,6 +128,26 @@ PARTS: dict[str, tuple[struct.Struct, list[str], Callable[[tuple[int, ...]], lis
 }
 
 
+@dataclass
+class _Read:
+    """Ergebnis eines Lesevorgangs."""
+
+    rows: list[list[Any]]
+    following: int  # Nummer des nächsten Satzes
+    booted: float  # Start des Knotens (Unixzeit)
+
+
+@dataclass
+class _Buffer:
+    """Schon gelesene Sätze eines Teils (nur für Knoten, deren Diagnosekarte jemand ansieht)."""
+
+    stand: str
+    rows: list[list[Any]]
+    following: int = 0
+    booted: float = 0.0
+    read_at: float = 0.0
+
+
 class DiagnoseReader:
     """Liest den Diagnosepuffer der Knoten."""
 
@@ -131,6 +156,8 @@ class DiagnoseReader:
         self.hass = hass
         self._locks: dict[str, asyncio.Lock] = {}
         self._live: dict[str, tuple[float, dict[str, Any]]] = {}
+        self._part_locks: dict[tuple[str, str], asyncio.Lock] = {}
+        self._buffers: dict[tuple[str, str], _Buffer] = {}
 
     async def _async_call(self, node: Node, part: str, start: int = 0) -> dict[str, Any]:
         if not node.supports(self.hass, ACTION_DIAGNOSE):
@@ -163,11 +190,10 @@ class DiagnoseReader:
             self._live[node.mac] = (self.hass.loop.time(), values)
             return values
 
-    async def async_part(self, node: Node, part: str) -> dict[str, Any]:
-        """Alle Sätze eines Teils: {"spalten": […], "werte": [[Zeit, …], …]}."""
-        record, columns, decode = PARTS[part]
-        rows: list[list[Any]] = []
-        start = 0
+    async def _async_read(self, node: Node, part: str, start: int) -> _Read:
+        """Sätze ab Nummer ``start`` blockweise lesen."""
+        record, _columns, decode = PARTS[part]
+        result = _Read([], start, 0.0)
         for _ in range(MAX_BLOCKS):
             async with self._locks.setdefault(node.mac, asyncio.Lock()):
                 response = await self._async_call(node, part, start)
@@ -180,13 +206,54 @@ class DiagnoseReader:
                 for index in range(following - first):
                     raw = record.unpack_from(data, index * size)
                     age = self._age(part, response, raw, end - 1 - first - index)
-                    rows.append([self._time(received, age), *decode(raw)])
+                    result.rows.append([self._time(received, age), *decode(raw)])
+                result.booted = received.timestamp() - int(response["jetzt"])
             except (KeyError, TypeError, ValueError, binascii.Error, struct.error) as err:
                 raise ReadError(f"{node.name}: Diagnose „{part}“ unverständlich ({err!r})") from err
+            result.following = min(following, end)
             if following >= end or following <= start:
                 break
             start = following
-        return {"spalten": columns, "werte": rows}
+        return result
+
+    async def async_part(self, node: Node, part: str) -> dict[str, Any]:
+        """Alle Sätze eines Teils: {"spalten": […], "werte": [[Zeit, …], …]}."""
+        return {"spalten": PARTS[part][1], "werte": (await self._async_read(node, part, 0)).rows}
+
+    async def async_recent(
+        self, node: Node, part: str, stand: str | None = None, after: str | None = None
+    ) -> dict[str, Any]:
+        """Teil für die Karte. Vom Knoten kommen nur Sätze, die hier noch fehlen.
+
+        ``stand`` und ``after`` (Zeit des letzten Satzes) aus der vorigen Antwort. Passt der Stand noch,
+        kommt nur Neueres. Nach einem Neustart des Knotens wechselt der Stand, und es kommt wieder alles.
+        """
+        key = (node.mac, part)
+        async with self._part_locks.setdefault(key, asyncio.Lock()):
+            buffer = self._buffers.get(key)
+            now = self.hass.loop.time()
+            if buffer is None or now - buffer.read_at >= PART_CACHE:
+                read = await self._async_read(node, part, buffer.following if buffer else 0)
+                if buffer is not None and (
+                    read.following < buffer.following or abs(read.booted - buffer.booted) > BOOT_TOLERANCE
+                ):
+                    buffer = None
+                    read = await self._async_read(node, part, 0)
+                if buffer is None:
+                    buffer = _Buffer(stand=uuid4().hex, rows=[])
+                    self._buffers[key] = buffer
+                buffer.rows.extend(read.rows)
+                oldest = (dt_util.utcnow() - KEEP).isoformat()
+                buffer.rows = [row for row in buffer.rows if row[0] >= oldest]
+                buffer.following, buffer.booted = read.following, read.booted
+                buffer.read_at = self.hass.loop.time()
+            complete = after is None or stand != buffer.stand
+            return {
+                "stand": buffer.stand,
+                "vollstaendig": complete,
+                "spalten": PARTS[part][1],
+                "werte": [row for row in buffer.rows if complete or row[0] > after],
+            }
 
     @staticmethod
     def _age(part: str, response: dict[str, Any], raw: tuple[int, ...], from_end: int) -> int:

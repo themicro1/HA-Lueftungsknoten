@@ -11,7 +11,7 @@ import voluptuous as vol
 
 from .const import DOMAIN
 from .entries import loaded_hub
-from .reader import ReadError
+from .reader import PARTS, ReadError
 
 
 def _own_entities(hass: HomeAssistant, entry_id: str) -> dict[str, str]:
@@ -46,6 +46,7 @@ def async_register_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_overview)
     websocket_api.async_register_command(hass, ws_subscribe)
     websocket_api.async_register_command(hass, ws_live)
+    websocket_api.async_register_command(hass, ws_history)
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/overview"})
@@ -98,6 +99,32 @@ async def ws_live(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
         connection.send_error(msg["id"], "read_failed", str(err))
         return
     connection.send_result(msg["id"], values)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/history",
+        vol.Required("mac"): str,
+        vol.Required("part"): vol.In(list(PARTS)),
+        vol.Optional("stand"): str,
+        vol.Optional("after"): str,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_history(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Diagnosepuffer eines Knotens lesen: Verlauf, Phasen oder Funk (nur für Administratoren)."""
+    hub = loaded_hub(hass)
+    node = hub.nodes.get(msg["mac"]) if hub else None
+    if node is None:
+        connection.send_error(msg["id"], "not_found", "Knoten nicht gefunden")
+        return
+    try:
+        result = await hub.reader.async_recent(node, msg["part"], msg.get("stand"), msg.get("after"))
+    except ReadError as err:
+        connection.send_error(msg["id"], "read_failed", str(err))
+        return
+    connection.send_result(msg["id"], result)
 
 
 __all__ = ["async_register_websocket", "build_overview"]
