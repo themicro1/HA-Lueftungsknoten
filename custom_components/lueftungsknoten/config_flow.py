@@ -2,22 +2,22 @@
 
 from __future__ import annotations
 
-from copy import deepcopy
 from typing import Any
 
 from homeassistant.components.sensor import SensorDeviceClass
 from homeassistant.config_entries import (
+    SOURCE_USER,
     ConfigEntry,
     ConfigFlow,
     ConfigFlowResult,
     OptionsFlow,
 )
+from homeassistant.const import CONF_MAC
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr, entity_registry as er, selector
 import voluptuous as vol
 
 from .const import (
-    CONF_NODES,
     CONF_OUTDOOR_HUMIDITY,
     CONF_OUTDOOR_TEMPERATURE,
     CONF_PRESENCE,
@@ -26,6 +26,7 @@ from .const import (
     DOMAIN,
     SETTINGS_FIRMWARE,
 )
+from .entries import house_entry, is_node_entry, loaded_hub
 from .node import DEFAULT_ZONES, Node, area_name, discover_nodes, zone_label
 from .node_config import (
     FORMS,
@@ -141,8 +142,18 @@ def suggest_presence(hass: HomeAssistant, node: Node) -> list[str]:
     return sorted(sensors) or sorted(lights)
 
 
-MENU = ["outdoor", "node", "setup", "zones", "done"]
-SETUP_MENU = ["identity", "calibration", "humidity", "window", "identify", "restart", "back"]
+MENU = ["outdoor", "zones", "done"]
+NODE_MENU = [
+    "node_settings",
+    "identity",
+    "calibration",
+    "humidity",
+    "window",
+    "identify",
+    "restart",
+    "done",
+]
+OFFLINE_MENU = ["node_settings", "node_menu", "done"]
 MAX_ADDRESS = 14
 _TYPES = {"single": TYPE_SINGLE, "twin": TYPE_TWIN}
 
@@ -168,118 +179,38 @@ def _setting_selector(setting: Setting, limits: list[float] | None) -> selector.
     return selector.NumberSelector(config)
 
 
-class LueftungsConfigFlow(ConfigFlow, domain=DOMAIN):
-    """Einrichtung: Quelle der Außenluft."""
+class NodeSteps:
+    """Seiten eines Knotens, gemeinsam für das Hinzufügen und das spätere Einstellen."""
 
-    VERSION = 1
-
-    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Außentemperatur und -feuchte wählen."""
-        await self.async_set_unique_id(DOMAIN)
-        self._abort_if_unique_id_configured()
-        nodes = discover_nodes(self.hass)
-        if user_input is not None:
-            return self.async_create_entry(
-                title="Lüftungsknoten",
-                data={},
-                options={
-                    CONF_OUTDOOR_TEMPERATURE: user_input.get(CONF_OUTDOOR_TEMPERATURE),
-                    CONF_OUTDOOR_HUMIDITY: user_input.get(CONF_OUTDOOR_HUMIDITY),
-                    CONF_NODES: {},
-                },
-            )
-        return self.async_show_form(
-            step_id="user",
-            data_schema=_outdoor_schema({}),
-            description_placeholders={"count": str(len(nodes))},
-        )
-
-    @staticmethod
-    @callback
-    def async_get_options_flow(config_entry: ConfigEntry) -> LueftungsOptionsFlow:
-        """Options Flow."""
-        return LueftungsOptionsFlow()
-
-
-class LueftungsOptionsFlow(OptionsFlow):
-    """Außenluft ändern, je Knoten Raumwerte und Anwesenheit einstellen."""
+    hass: HomeAssistant
 
     def __init__(self) -> None:
-        """Arbeitskopie der Optionen."""
-        self._options: dict[str, Any] | None = None
+        """Knoten wählt der Flow."""
         self._nodes: dict[str, Node] = {}
         self._mac: str | None = None
         self._config: dict[str, Any] = {}  # Antwort des Knotens, der gerade eingerichtet wird
         self._others: dict[str, dict[str, Any]] = {}  # Einstellungen der anderen Knoten
 
     @property
-    def options(self) -> dict[str, Any]:
-        """Arbeitskopie (beim ersten Zugriff aus dem Entry)."""
-        if self._options is None:
-            self._options = dict(self.config_entry.options)
-            self._options[CONF_NODES] = {
-                mac: dict(opts) for mac, opts in self._options.get(CONF_NODES, {}).items()
-            }
-        return self._options
+    def _node(self) -> Node:
+        assert self._mac is not None
+        return self._nodes[self._mac]
 
-    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Menü."""
-        self._nodes = discover_nodes(self.hass)
-        return self._show_menu()
+    def _room_options(self) -> dict[str, Any] | None:
+        """Bisherige Raumwerte und Anwesenheit; None = noch nichts gewählt, also Vorschlag zeigen."""
+        return None
 
-    def _show_menu(self) -> ConfigFlowResult:
-        return self.async_show_menu(step_id="init", menu_options=MENU)
+    async def _async_save_room(self, settings: dict[str, Any]) -> ConfigFlowResult:
+        raise NotImplementedError
 
-    def _save_options(self) -> ConfigFlowResult:
-        """Optionen sofort speichern (die Integration lädt neu) und zurück ins Menü.
-
-        Kopie, weil die Arbeitskopie sonst Teil des Entrys wäre und die nächste Änderung nicht auffiele.
-        """
-        self.hass.config_entries.async_update_entry(self.config_entry, options=deepcopy(self.options))
-        return self._show_menu()
-
-    async def async_step_outdoor(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Quelle der Außenluft."""
-        if user_input is not None:
-            self.options[CONF_OUTDOOR_TEMPERATURE] = user_input.get(CONF_OUTDOOR_TEMPERATURE)
-            self.options[CONF_OUTDOOR_HUMIDITY] = user_input.get(CONF_OUTDOOR_HUMIDITY)
-            return self._save_options()
-        return self.async_show_form(step_id="outdoor", data_schema=_outdoor_schema(self.options))
-
-    async def async_step_node(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Knoten wählen."""
-        if not self._nodes:
-            return self.async_abort(reason="no_nodes")
-        if user_input is not None:
-            self._mac = user_input["node"]
-            return await self.async_step_node_settings()
-        return self.async_show_form(step_id="node", data_schema=self._node_schema(self._nodes))
-
-    def _node_schema(self, nodes: dict[str, Node]) -> vol.Schema:
-        options = []
-        for mac, node in sorted(nodes.items(), key=lambda item: item[1].name):
-            label = node.name
-            if area := area_name(self.hass, node.area_id):
-                label += f" ({area})"
-            version = node.version_text(self.hass)
-            label += f" · {version or '?'}"
-            if not node.firmware_ok(self.hass):
-                label += " · < 2.10.0"
-            options.append(selector.SelectOptionDict(value=mac, label=label))
-        return vol.Schema(
-            {
-                vol.Required("node"): selector.SelectSelector(
-                    selector.SelectSelectorConfig(options=options, mode=selector.SelectSelectorMode.DROPDOWN)
-                )
-            }
-        )
+    async def _async_identity_saved(self, restart: bool) -> ConfigFlowResult:
+        raise NotImplementedError
 
     async def async_step_node_settings(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Raumwerte und Anwesenheit eines Knotens."""
-        assert self._mac is not None
-        node = self._nodes[self._mac]
+        node = self._node
         own_sensor = node.has_own_room_sensor(self.hass)
-        current = self.options[CONF_NODES].get(self._mac)
+        current = self._room_options()
         errors: dict[str, str] = {}
 
         if user_input is not None:
@@ -294,8 +225,7 @@ class LueftungsOptionsFlow(OptionsFlow):
                 if temperature:
                     settings[CONF_ROOM_TEMPERATURE] = temperature
                     settings[CONF_ROOM_HUMIDITY] = humidity
-                self.options[CONF_NODES][self._mac] = settings
-                return self._save_options()
+                return await self._async_save_room(settings)
             current = user_input
 
         if current is None:
@@ -332,60 +262,9 @@ class LueftungsOptionsFlow(OptionsFlow):
 
     async_step_node_own_sensor = async_step_node_settings
 
-    # ---- Einrichtung im Knoten (ab Firmware 2.12.0): wird sofort im Knoten gespeichert ----
-
-    async def async_step_setup(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Knoten zum Einrichten wählen."""
-        nodes = {mac: node for mac, node in self._nodes.items() if supports_setup(self.hass, node)}
-        if not nodes:
-            return self.async_abort(
-                reason="no_setup_nodes", description_placeholders={"firmware": SETTINGS_FIRMWARE}
-            )
-        if user_input is not None:
-            self._mac = user_input["node"]
-            return await self.async_step_setup_menu()
-        return self.async_show_form(step_id="setup", data_schema=self._node_schema(nodes))
-
-    @property
-    def _node(self) -> Node:
-        assert self._mac is not None
-        return self._nodes[self._mac]
-
-    async def async_step_setup_menu(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Einstellungen frisch lesen und das Menü des Knotens zeigen."""
-        try:
-            self._config = await async_read_config(self.hass, self._node)
-        except ConfigError as err:
-            return self.async_abort(reason="node_failed", description_placeholders={"error": str(err)})
-        self._remember(self._config["werte"])
-        return self.async_show_menu(
-            step_id="setup_menu",
-            menu_options=SETUP_MENU,
-            description_placeholders={"node": self._node.name},
-        )
-
     def _remember(self, values: dict[str, Any]) -> None:
-        if (hub := getattr(self.config_entry, "runtime_data", None)) is not None:
+        if (hub := loaded_hub(self.hass)) is not None:
             hub.async_settings_read(hub.nodes.get(self._node.mac, self._node), values)
-
-    async def async_step_back(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Zurück zum Hauptmenü."""
-        return self._show_menu()
-
-    async def _async_run(self, command: str) -> ConfigFlowResult:
-        try:
-            await async_command(self.hass, self._node, command)
-        except ConfigError as err:
-            return self.async_abort(reason="node_failed", description_placeholders={"error": str(err)})
-        return self._show_menu()
-
-    async def async_step_identify(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Lüfter kurz laufen lassen, um den Knoten zu finden."""
-        return await self._async_run("erkennen")
-
-    async def async_step_restart(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Knoten neu starten."""
-        return await self._async_run("neustart")
 
     async def _async_read_others(self) -> bool:
         """Zone und Adresse der anderen Knoten; False, wenn einer davon gerade nicht antwortet."""
@@ -467,11 +346,10 @@ class LueftungsOptionsFlow(OptionsFlow):
                     if restart:
                         # Typ und Sensoren wirken erst nach einem Neustart
                         await async_command(self.hass, self._node, "neustart")
-                        return self._show_menu()
-                    return await self.async_step_setup_menu()
+                    return await self._async_identity_saved(restart)
                 except ConfigError as err:
                     errors["base"] = "write_failed"
-                    placeholders["error"] = str(err)
+                    placeholders["error"] = f"\n\n{err}"
             current = user_input
         else:
             configured = bool(values["adresse"])
@@ -517,6 +395,162 @@ class LueftungsOptionsFlow(OptionsFlow):
             description_placeholders=placeholders,
         )
 
+    def _rename(self, name: str) -> None:
+        """Gerät in Home Assistant wie den Knoten nennen (Entity-IDs bleiben)."""
+        dr.async_get(self.hass).async_update_device(self._node.device_id, name_by_user=name)
+        self._node.name = name
+
+
+class LueftungsConfigFlow(NodeSteps, ConfigFlow, domain=DOMAIN):
+    """Einrichtung: zuerst das Haus (Außenluft), danach jeder Knoten, meist über "Entdeckt"."""
+
+    VERSION = 1
+
+    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Außentemperatur und -feuchte wählen; ist das Haus schon eingerichtet, einen Knoten hinzufügen."""
+        if house_entry(self.hass) is not None:
+            return await self.async_step_node()
+        await self.async_set_unique_id(DOMAIN)
+        self._abort_if_unique_id_configured()
+        if user_input is not None:
+            return self.async_create_entry(
+                title="Lüftungsknoten",
+                data={},
+                options={
+                    CONF_OUTDOOR_TEMPERATURE: user_input.get(CONF_OUTDOOR_TEMPERATURE),
+                    CONF_OUTDOOR_HUMIDITY: user_input.get(CONF_OUTDOOR_HUMIDITY),
+                },
+            )
+        return self.async_show_form(
+            step_id="user",
+            data_schema=_outdoor_schema({}),
+            description_placeholders={"count": str(len(discover_nodes(self.hass)))},
+        )
+
+    async def async_step_node(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Knoten von Hand wählen, auch einen früher ignorierten."""
+        known = {
+            entry.unique_id for entry in self.hass.config_entries.async_entries(DOMAIN, include_ignore=False)
+        }
+        self._nodes = discover_nodes(self.hass)
+        new = {mac: node for mac, node in self._nodes.items() if mac not in known}
+        if not new:
+            return self.async_abort(reason="no_new_nodes")
+        if user_input is not None:
+            return await self._async_select(user_input["node"])
+        return self.async_show_form(step_id="node", data_schema=self._node_schema(new))
+
+    def _node_schema(self, nodes: dict[str, Node]) -> vol.Schema:
+        options = []
+        for mac, node in sorted(nodes.items(), key=lambda item: item[1].name):
+            label = node.name
+            if area := area_name(self.hass, node.area_id):
+                label += f" ({area})"
+            version = node.version_text(self.hass)
+            label += f" · {version or '?'}"
+            if not node.firmware_ok(self.hass):
+                label += " · < 2.10.0"
+            options.append(selector.SelectOptionDict(value=mac, label=label))
+        return vol.Schema(
+            {
+                vol.Required("node"): selector.SelectSelector(
+                    selector.SelectSelectorConfig(options=options, mode=selector.SelectSelectorMode.DROPDOWN)
+                )
+            }
+        )
+
+    async def async_step_integration_discovery(self, discovery_info: dict[str, Any]) -> ConfigFlowResult:
+        """Der Hub hat einen verbundenen Knoten ohne Eintrag gefunden."""
+        return await self._async_select(discovery_info[CONF_MAC])
+
+    async def async_step_import(self, import_data: dict[str, Any]) -> ConfigFlowResult:
+        """Knoten aus dem Eintrag des Hauses übernehmen (bis 0.7), ohne Rückfrage."""
+        await self.async_set_unique_id(import_data[CONF_MAC], raise_on_progress=False)
+        self._abort_if_unique_id_configured()
+        return self.async_create_entry(
+            title=import_data["name"],
+            data={CONF_MAC: import_data[CONF_MAC]},
+            options=import_data["options"],
+        )
+
+    async def _async_select(self, mac: str) -> ConfigFlowResult:
+        # Von Hand gewählt geht vor: Ein offener Vorschlag für denselben Knoten endet mit dem Anlegen
+        await self.async_set_unique_id(mac, raise_on_progress=self.source != SOURCE_USER)
+        self._abort_if_unique_id_configured()
+        self._mac = mac
+        if not self._find_node():
+            return self.async_abort(reason="node_gone")
+        self.context["title_placeholders"] = {"name": self._node.name}
+        return await self.async_step_confirm()
+
+    def _find_node(self) -> bool:
+        """Knoten neu lesen: Ein Vorschlag kann lange offen stehen."""
+        self._nodes = discover_nodes(self.hass)
+        return self._mac in self._nodes
+
+    async def async_step_confirm(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Knoten bestätigen und seinen Bereich wählen; daraus kommen die Vorschläge für Raumwerte."""
+        if not self._find_node():
+            return self.async_abort(reason="node_gone")
+        node = self._node
+        errors: dict[str, str] = {}
+        error = ""
+        if user_input is not None:
+            if area_id := user_input.get("area"):
+                dr.async_get(self.hass).async_update_device(node.device_id, area_id=area_id)
+                node.area_id = area_id
+            if not node.has_settings(self.hass):
+                return await self.async_step_node_settings()  # ältere Firmware: am Gerät selbst eingerichtet
+            try:
+                self._config = await async_read_config(self.hass, node)
+                return await self.async_step_identity()
+            except ConfigError as err:
+                errors["base"] = "node_failed"
+                error = f"\n\n{err}"
+        schema = vol.Schema(
+            {vol.Optional("area", description={"suggested_value": node.area_id}): selector.AreaSelector()}
+        )
+        return self.async_show_form(
+            step_id="confirm",
+            data_schema=schema,
+            errors=errors,
+            description_placeholders={
+                "node": node.name,
+                "firmware": node.version_text(self.hass) or "?",
+                "error": error,
+            },
+        )
+
+    async def _async_identity_saved(self, restart: bool) -> ConfigFlowResult:
+        return await self.async_step_node_settings()
+
+    async def _async_save_room(self, settings: dict[str, Any]) -> ConfigFlowResult:
+        return self.async_create_entry(title=self._node.name, data={CONF_MAC: self._mac}, options=settings)
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
+        """Eigenes "Konfigurieren" für das Haus und für jeden Knoten."""
+        return NodeOptionsFlow() if is_node_entry(config_entry) else HouseOptionsFlow()
+
+
+class HouseOptionsFlow(NodeSteps, OptionsFlow):
+    """Haus: Außenluft und Zonen."""
+
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Menü."""
+        self._nodes = discover_nodes(self.hass)
+        return self.async_show_menu(step_id="init", menu_options=MENU)
+
+    async def async_step_outdoor(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Quelle der Außenluft; wirkt sofort (die Integration lädt neu)."""
+        options = self.config_entry.options
+        if user_input is not None:
+            new = {key: user_input.get(key) for key in (CONF_OUTDOOR_TEMPERATURE, CONF_OUTDOOR_HUMIDITY)}
+            self.hass.config_entries.async_update_entry(self.config_entry, options={**options, **new})
+            return await self.async_step_init()
+        return self.async_show_form(step_id="outdoor", data_schema=_outdoor_schema(dict(options)))
+
     async def async_step_zones(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Zone umbenennen: der Name steht in jedem Knoten der Zone, die Kennung am Bus bleibt."""
         self._mac = None
@@ -546,11 +580,11 @@ class LueftungsOptionsFlow(OptionsFlow):
                         await async_write_config(self.hass, self._nodes[mac], {"zone_name": label})
                 except ConfigError as err:
                     errors["base"] = "write_failed"
-                    error = str(err)
+                    error = f"\n\n{err}"
                 else:
                     # Neu laden: liest die Einstellungen neu und benennt das Gerät der Zone um
                     self.hass.config_entries.async_schedule_reload(self.config_entry.entry_id)
-                    return self._show_menu()
+                    return await self.async_step_init()
         schema = vol.Schema(
             {
                 vol.Required("zone"): selector.SelectSelector(
@@ -569,10 +603,75 @@ class LueftungsOptionsFlow(OptionsFlow):
             description_placeholders={"error": error},
         )
 
-    def _rename(self, name: str) -> None:
-        """Gerät in Home Assistant wie den Knoten nennen (Entity-IDs bleiben)."""
-        dr.async_get(self.hass).async_update_device(self._node.device_id, name_by_user=name)
-        self._node.name = name
+    async def async_step_done(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Schließen; gespeichert ist schon alles."""
+        return self.async_create_entry(data=dict(self.config_entry.options))
+
+
+class NodeOptionsFlow(NodeSteps, OptionsFlow):
+    """Knoten: Raumwerte und Anwesenheit; ab Firmware 2.12.0 auch, was er selbst speichert."""
+
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Einstellungen frisch lesen und das Menü zeigen."""
+        self._mac = self.config_entry.data[CONF_MAC]
+        self._nodes = discover_nodes(self.hass)
+        if self._mac not in self._nodes:
+            return self.async_abort(reason="node_gone")
+        try:
+            self._config = await async_read_config(self.hass, self._node)
+        except ConfigError:
+            return self._show_limited_menu()
+        self._remember(self._config["werte"])
+        return self.async_show_menu(
+            step_id="node_menu",
+            menu_options=NODE_MENU,
+            description_placeholders=self._title,
+        )
+
+    async_step_node_menu = async_step_init
+
+    @property
+    def _title(self) -> dict[str, str]:
+        return {"node": self._node.name, "firmware": SETTINGS_FIRMWARE}
+
+    async def async_step_node_offline(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Menü ohne Verbindung zum Knoten."""
+        return self._show_limited_menu()
+
+    def _show_limited_menu(self) -> ConfigFlowResult:
+        """Nicht verbunden, gerade im Neustart oder ältere Firmware: nur, was Home Assistant speichert."""
+        return self.async_show_menu(
+            step_id="node_offline",
+            menu_options=OFFLINE_MENU,
+            description_placeholders=self._title,
+        )
+
+    def _room_options(self) -> dict[str, Any] | None:
+        return dict(self.config_entry.options) or None
+
+    async def _async_save_room(self, settings: dict[str, Any]) -> ConfigFlowResult:
+        self.hass.config_entries.async_update_entry(self.config_entry, options=settings)
+        return await self.async_step_init()
+
+    async def _async_identity_saved(self, restart: bool) -> ConfigFlowResult:
+        self.hass.config_entries.async_update_entry(self.config_entry, title=self._node.name)
+        # Beim Neustart antwortet der Knoten erst nach einigen Sekunden wieder
+        return self._show_limited_menu() if restart else await self.async_step_init()
+
+    async def _async_run(self, command: str) -> ConfigFlowResult:
+        try:
+            await async_command(self.hass, self._node, command)
+        except ConfigError as err:
+            return self.async_abort(reason="node_failed", description_placeholders={"error": str(err)})
+        return self._show_limited_menu() if command == "neustart" else await self.async_step_init()
+
+    async def async_step_identify(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Lüfter kurz laufen lassen, um den Knoten zu finden."""
+        return await self._async_run("erkennen")
+
+    async def async_step_restart(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Knoten neu starten."""
+        return await self._async_run("neustart")
 
     async def _async_settings_form(self, step_id: str, user_input: dict[str, Any] | None) -> ConfigFlowResult:
         """Formular aus FORMS; Fühler und Richtung des zweiten Lüfters nur beim Twin."""
@@ -592,10 +691,10 @@ class LueftungsOptionsFlow(OptionsFlow):
             }
             try:
                 await async_write_config(self.hass, self._node, new)
-                return await self.async_step_setup_menu()
+                return await self.async_step_init()
             except ConfigError as err:
                 errors["base"] = "write_failed"
-                error = str(err)
+                error = f"\n\n{err}"
         current = user_input or {
             name: setting.options[values[setting.key]] if setting.options else values[setting.key]
             for name, setting in fields.items()
@@ -628,4 +727,4 @@ class LueftungsOptionsFlow(OptionsFlow):
 
     async def async_step_done(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Schließen; gespeichert ist schon alles."""
-        return self.async_create_entry(data=self.options)
+        return self.async_create_entry(data=dict(self.config_entry.options))

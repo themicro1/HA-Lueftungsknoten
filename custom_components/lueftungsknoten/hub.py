@@ -9,8 +9,14 @@ from datetime import datetime
 import logging
 from typing import Any
 
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import (
+    SIGNAL_CONFIG_ENTRY_CHANGED,
+    SOURCE_INTEGRATION_DISCOVERY,
+    ConfigEntry,
+    ConfigEntryChange,
+)
 from homeassistant.const import (
+    CONF_MAC,
     EVENT_HOMEASSISTANT_STARTED,
     EVENT_SERVICE_REGISTERED,
 )
@@ -19,10 +25,12 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import (
     area_registry as ar,
     device_registry as dr,
+    discovery_flow,
     entity_registry as er,
     floor_registry as fr,
 )
 from homeassistant.helpers.debounce import Debouncer
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.event import (
     async_track_state_change_event,
     async_track_time_interval,
@@ -44,6 +52,7 @@ from .const import (
     CONF_ROOM_HUMIDITY,
     CONF_ROOM_TEMPERATURE,
     COORDINATOR_ROLES,
+    DOMAIN,
     HUMIDITY_DELTA,
     INFO_WARNINGS,
     PRESENCE_ACTIVE_STATES,
@@ -64,8 +73,9 @@ from .const import (
     WARN_THREAD_WEAK,
     WARN_UNCONFIGURED,
 )
+from .entries import is_node_entry, known_macs, node_entries, node_options
 from .node import ESPHOME_DOMAIN, Node, discover_nodes, floor_overview, has_value
-from .node_config import ConfigError, async_read_config
+from .node_config import ConfigError, async_read_config, supports_setup
 from .reader import DiagnoseReader
 from .room_properties import RoomPropertiesLink
 
@@ -97,11 +107,6 @@ class SentValue:
     time: datetime
     ok: bool
     error: str | None = None
-
-
-def node_options(entry: ConfigEntry, mac: str) -> dict[str, Any]:
-    """Optionen eines Knotens (Raumwerte-Quellen, Anwesenheit)."""
-    return dict(entry.options.get(CONF_NODES, {}).get(mac, {}))
 
 
 def _float_or_unknown(hass: HomeAssistant, entity_id: str | None) -> float:
@@ -244,7 +249,10 @@ class LueftungsHub:
 
     async def async_setup(self) -> None:
         """Knoten finden, Ereignisse abonnieren, Senden einplanen."""
-        self.nodes = discover_nodes(self.hass)
+        self.nodes = self._added_nodes()
+        self._unsubs.append(
+            async_dispatcher_connect(self.hass, SIGNAL_CONFIG_ENTRY_CHANGED, self._on_entry_changed)
+        )
         self.hass.async_create_background_task(
             self._async_initial_settings(), "lueftungsknoten_settings", eager_start=False
         )
@@ -306,6 +314,7 @@ class LueftungsHub:
         await self.async_send(force=True)
 
     async def _async_periodic(self, _now: datetime) -> None:
+        self._offer_new_nodes()
         await self.async_send(force=True)
 
     @callback
@@ -317,6 +326,8 @@ class LueftungsHub:
         if event.data.get("domain") != ESPHOME_DOMAIN:
             return
         service = str(event.data.get("service", ""))
+        if service.endswith(f"_{ACTION_CONFIG}"):
+            self._rediscover_debouncer.async_schedule_call()  # vielleicht ein neuer Knoten
         for node in self.nodes.values():
             if service in {
                 node.service_name(self.hass, a)
@@ -328,15 +339,53 @@ class LueftungsHub:
                 self._rediscover_debouncer.async_schedule_call()
 
     @callback
+    def _on_entry_changed(self, change: ConfigEntryChange, entry: ConfigEntry) -> None:
+        """Knoten hinzugefügt, eingestellt oder entfernt."""
+        if entry.domain != DOMAIN or not is_node_entry(entry):
+            return
+        mac = entry.data[CONF_MAC]
+        added = change is not ConfigEntryChange.REMOVED and mac in node_entries(self.hass)
+        if added != (mac in self.nodes):
+            self._rediscover_debouncer.async_schedule_call()
+        elif added:
+            self._on_rooms_changed()  # Quellen geändert
+
+    def _added_nodes(self) -> dict[str, Node]:
+        """Knoten mit eigenem Eintrag; andere werden nur angeboten, nicht angeschrieben."""
+        found = discover_nodes(self.hass)
+        if CONF_NODES in self.entry.options:
+            return found  # bis 0.7 galten alle Knoten als hinzugefügt; Übernahme läuft
+        added = node_entries(self.hass)
+        return {mac: node for mac, node in found.items() if mac in added}
+
+    @callback
+    def _offer_new_nodes(self) -> None:
+        """Verbundene Knoten ohne Eintrag unter "Entdeckt" anbieten."""
+        if CONF_NODES in self.entry.options:
+            return  # erst die bisherigen Knoten übernehmen
+        known = known_macs(self.hass)
+        for mac, node in discover_nodes(self.hass).items():
+            if mac in known or not node.available(self.hass):
+                continue
+            if node.has_settings(self.hass) and not supports_setup(self.hass, node):
+                continue  # Aktionen noch nicht angemeldet
+            discovery_flow.async_create_flow(
+                self.hass, DOMAIN, {"source": SOURCE_INTEGRATION_DISCOVERY}, {CONF_MAC: mac}
+            )
+
+    @callback
     def _on_rooms_changed(self) -> None:
-        """Raumeigenschaften geändert: andere Quellen beobachten, ggf. Raumwerte senden."""
+        """Raumeigenschaften oder Auswahl am Knoten geändert: andere Quellen beobachten, ggf. senden."""
         self._subscribe_states()
         self._change_debouncer.async_schedule_call()
         self._notify()
 
     async def _async_rediscover(self) -> None:
-        self.nodes = discover_nodes(self.hass)
+        before = set(self.nodes)
+        self.nodes = self._added_nodes()
+        self._force_nodes |= self.nodes.keys() - before
         await self.async_refresh_settings()
+        self._offer_new_nodes()
         self.room_properties.nodes_changed()
         self._subscribe_states()
         self._notify()
@@ -347,6 +396,7 @@ class LueftungsHub:
 
     async def _async_initial_settings(self) -> None:
         await self.async_refresh_settings()
+        self._offer_new_nodes()
         self._notify()
 
     async def async_refresh_settings(self) -> None:
@@ -394,7 +444,7 @@ class LueftungsHub:
             if source:
                 watched.add(source)
         for mac, node in self.nodes.items():
-            opts = node_options(self.entry, mac)
+            opts = node_options(self.hass, mac)
             for source in self.room_sources(node).values():
                 if source:
                     self._source_map.setdefault(source, set()).add(mac)
@@ -470,7 +520,7 @@ class LueftungsHub:
                     continue
                 if not node.available(self.hass):
                     continue
-                opts = node_options(self.entry, mac)
+                opts = node_options(self.hass, mac)
                 node_force = force or (force_nodes is not None and mac in force_nodes)
                 if (
                     ACTION_OUTDOOR in actions
@@ -530,7 +580,7 @@ class LueftungsHub:
         Rückgabe: {"temperature": entity_id, "humidity": entity_id, "climate": entity_id}; nur eines von
         Auswahl (temperature/humidity) oder climate ist gesetzt.
         """
-        opts = node_options(self.entry, node.mac)
+        opts = node_options(self.hass, node.mac)
         temperature, humidity = opts.get(CONF_ROOM_TEMPERATURE), opts.get(CONF_ROOM_HUMIDITY)
         if (temperature or humidity) and not (
             node.owns(self.hass, temperature) or node.owns(self.hass, humidity)

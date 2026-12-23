@@ -174,7 +174,7 @@ async def test_remove_zone_device(hass: HomeAssistant) -> None:
 async def test_existing_zone_entities_survive_update(hass: HomeAssistant) -> None:
     """Entitäten aus 0.2.0 (gleiche unique_id) behalten ihre Entity-ID."""
     add_node(hass, "x-1-lueftung-000001", MAC_A)
-    entry = MockConfigEntry(domain="lueftungsknoten", unique_id="lueftungsknoten", options={})
+    entry = MockConfigEntry(domain="lueftungsknoten", unique_id="lueftungsknoten", options={"nodes": {}})
     entry.add_to_hass(hass)
     old = er.async_get(hass).async_get_or_create(
         "sensor",

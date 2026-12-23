@@ -5,10 +5,11 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING, Any
 
+from homeassistant.const import CONF_MAC
 from homeassistant.core import HomeAssistant
 
 from .const import ACTION_CONFIG, ACTION_DIAGNOSE
-from .hub import node_options
+from .entries import is_node_entry, loaded_hub, node_options
 
 if TYPE_CHECKING:
     from . import LueftungsConfigEntry
@@ -17,11 +18,17 @@ if TYPE_CHECKING:
 async def async_get_config_entry_diagnostics(
     hass: HomeAssistant, entry: LueftungsConfigEntry
 ) -> dict[str, Any]:
-    """Diagnose des Config-Entries (keine Bereichsnamen, keine Secrets)."""
-    hub = entry.runtime_data
+    """Diagnose des ganzen Hauses oder eines Knotens (keine Bereichsnamen, keine Secrets)."""
+    if not is_node_entry(entry):
+        hub, selected = entry.runtime_data, None
+    elif (hub := loaded_hub(hass)) is None:
+        return {"optionen": dict(entry.options), "haus": "nicht geladen"}
+    else:
+        selected = entry.data[CONF_MAC]
+    chosen = [n for n in hub.nodes.values() if selected in (None, n.mac)]
     nodes = []
     # Knoten gleichzeitig lesen, je Knoten nacheinander
-    readable = [n for n in hub.nodes.values() if n.available(hass) and n.supports(hass, ACTION_DIAGNOSE)]
+    readable = [n for n in chosen if n.available(hass) and n.supports(hass, ACTION_DIAGNOSE)]
     buffers = dict(
         zip(
             [n.mac for n in readable],
@@ -29,7 +36,7 @@ async def async_get_config_entry_diagnostics(
             strict=True,
         )
     )
-    for node in sorted(hub.nodes.values(), key=lambda n: n.name):
+    for node in sorted(chosen, key=lambda n: n.name):
         nodes.append(
             {
                 "name": node.name,
@@ -48,7 +55,7 @@ async def async_get_config_entry_diagnostics(
                     action: node.supports(hass, action)
                     for action in ("aussenluft", "raumwerte", "anwesenheit", ACTION_DIAGNOSE, ACTION_CONFIG)
                 },
-                "optionen": node_options(entry, node.mac),
+                "optionen": node_options(hass, node.mac),
                 "warnungen": hub.node_warnings(node),
                 "gesendet": {
                     action: {
