@@ -8,7 +8,7 @@
  * aus hass.states. Keine Abhängigkeiten, kein Build-Schritt.
  */
 
-const CARD_VERSION = "0.9.0";
+const CARD_VERSION = "0.9.1";
 
 const TEXT = {
   de: {
@@ -102,6 +102,8 @@ const TEXT = {
       table_show: "Letzte Phasen als Tabelle",
       table_hide: "Tabelle schließen",
       columns: ["Ende", "Lüfter", "Richtung", "Dauer", "WRG", "Zuluft", "Außenluft", "Raum"],
+      supply_by: "Zuluft durch",
+      supply_note: "Eine Zeile je Phase: der Lüfter mit Zuluft. Der andere läuft in derselben Zeit auf Abluft.",
       stages: {},
       directions: { Zuluft: "Zuluft", Abluft: "Abluft", Aus: "Aus" },
     },
@@ -215,6 +217,8 @@ const TEXT = {
       table_show: "Latest phases as a table",
       table_hide: "Close table",
       columns: ["End", "Fan", "Direction", "Length", "HRV", "Supply", "Outdoor", "Room"],
+      supply_by: "Supply by",
+      supply_note: "One row per phase: the fan on supply. The other one is on exhaust at the same time.",
       stages: { aus: "off", Erkennen: "identify", Abtauen: "defrosting", fest: "fixed", wechselt: "changing", "lange Phase": "long phase", "noch nicht": "not yet", kann: "may", muss: "must" },
       directions: { Zuluft: "Supply", Abluft: "Exhaust", Aus: "Off" },
     },
@@ -343,7 +347,8 @@ const STYLES = `
   .table table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
   .table th, .table td { padding: 6px 8px; text-align: right; white-space: nowrap; border-top: 1px solid var(--divider-color); }
   .table th { font-weight: 500; color: var(--secondary-text-color); border-top: 0; }
-  .table th:nth-child(-n+3), .table td:nth-child(-n+3) { text-align: left; }
+  .table th:nth-child(-n+2), .table td:nth-child(-n+2), .table table:not(.twin) :is(th, td):nth-child(3) { text-align: left; }
+  .note { margin-top: 8px; }
   .tray { gap: 8px; margin-top: 8px; background: none; }
   .tray .cell { flex: 1 1 140px; padding: 10px 12px; border: 1px dashed var(--secondary-text-color); border-radius: 10px; }
 `;
@@ -1321,24 +1326,27 @@ class LueftungsknotenDiagnoseCard extends LueftungsBase {
     ].join("");
   }
 
-  _table(node, t) {
+  _table(node, t, twin) {
     const d = t.diag;
     const rows = this._buffer[node.mac]?.phasen?.rows || [];
     if (!rows.length) return "";
     const button = `<div class="bar"><button type="button" class="mode" aria-expanded="${Boolean(this._open)}" data-action="table" data-key="table">${esc(this._open ? d.table_hide : d.table_show)}</button></div>`;
     if (!this._open) return `<div>${button}</div>`;
+    // Zwei Lüfter laufen gegenläufig: Es genügt, welcher Zuluft fördert (ein Satz ohne WRG kann die Abluft nennen)
+    const supplyFan = (fan, direction) => (direction === "Abluft" ? 3 - fan : fan);
+    const columns = twin ? [d.columns[0], d.supply_by, ...d.columns.slice(3)] : d.columns;
     const cell = (v, digits, unit) => (typeof v === "number" ? `${this._number(v, digits)} ${unit}` : "–");
     const body = rows
       .slice(-30)
       .reverse()
       .map(([time, length, fan, direction, hrv, supply, outdoor, room]) =>
-        [this._clock(time, true), fan, d.directions[direction] || direction || "–", cell(length, 0, "s"), cell(hrv, 0, "%"), cell(supply, 1, "°C"), cell(outdoor, 1, "°C"), cell(room, 1, "°C")]
+        [this._clock(time, true), ...(twin ? [fill(d.fan, { n: supplyFan(fan, direction) })] : [fan, d.directions[direction] || direction || "–"]), cell(length, 0, "s"), cell(hrv, 0, "%"), cell(supply, 1, "°C"), cell(outdoor, 1, "°C"), cell(room, 1, "°C")]
           .map((v) => `<td>${esc(v)}</td>`)
           .join(""),
       )
       .map((r) => `<tr>${r}</tr>`)
       .join("");
-    return `<div>${button}<div class="table"><table><thead><tr>${d.columns.map((c) => `<th scope="col">${esc(c)}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table></div></div>`;
+    return `<div>${button}${twin ? `<div class="sub note">${esc(d.supply_note)}</div>` : ""}<div class="table"><table class="${twin ? "twin" : ""}"><thead><tr>${columns.map((c) => `<th scope="col">${esc(c)}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table></div></div>`;
   }
 
   _charts(node, t, fans) {
@@ -1395,7 +1403,7 @@ class LueftungsknotenDiagnoseCard extends LueftungsBase {
     const ranges = RANGES.includes(this._hours) ? RANGES : [...RANGES, this._hours].sort((a, b) => a - b);
     return `${head}<div class="air-body">${this._current(node, t, fans)}
       <div class="bar" role="group" aria-label="${esc(d.range)}">${ranges.map((h) => `<button type="button" class="mode ${h === this._hours ? "active" : ""}" aria-pressed="${h === this._hours}" data-action="range" data-key="range-${h}" data-value="${h}">${h} h</button>`).join("")}<span class="small" role="status">${esc(status)}</span></div>
-      ${loaded ? `<div class="charts">${this._charts(node, t, fans)}</div>${this._table(node, t)}` : ""}</div>`;
+      ${loaded ? `<div class="charts">${this._charts(node, t, fans)}</div>${this._table(node, t, twin)}` : ""}</div>`;
   }
 
   _action(name, el) {
