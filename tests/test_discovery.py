@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import timedelta
 from typing import Any
 
-from homeassistant.config_entries import SOURCE_IGNORE, SOURCE_USER, ConfigEntryState
+from homeassistant.config_entries import SOURCE_IGNORE, SOURCE_USER, ConfigEntryDisabler, ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er
@@ -176,7 +176,8 @@ async def test_import_from_house_entry(hass: HomeAssistant, connected: bool) -> 
     assert not _offers(hass)
     assert set(house.runtime_data.nodes) == {MAC_A, MAC_B}
     assert hass.states.get(old.entity_id).state != "unavailable"
-    assert {e.entity_id for e in er.async_entries_for_device(ent_reg, a.device_id)} == esphome
+    devices = {a.device_id, _device(hass, MAC_A).id}
+    assert {e.entity_id for i in devices for e in er.async_entries_for_device(ent_reg, i)} == esphome
     assert bool(calls_of(a, "anwesenheit")) is connected
 
     # noch einmal starten: nichts doppelt
@@ -221,3 +222,49 @@ async def test_missing_esphome_device(hass: HomeAssistant) -> None:
     assert entry.state is ConfigEntryState.SETUP_RETRY
     result = await hass.config_entries.options.async_init(entry.entry_id)
     assert (result["type"], result["reason"]) == (FlowResultType.ABORT, "node_gone")
+
+
+@pytest.mark.skipif(not hasattr(dr.DeviceEntry, "config_entry_id"), reason="ein gemeinsames Gerät je Knoten")
+@pytest.mark.parametrize("end", ["disable", "remove"])
+async def test_entities_at_own_device(hass: HomeAssistant, end: str) -> None:
+    """Alle Entitäten am Gerät unter "Lüftungsknoten", auch nach einem Neustart von ESPHome."""
+    hass.states.async_set("sensor.outdoor_t", "5")
+    hass.states.async_set("sensor.outdoor_rh", "70")
+    node = add_node(hass, "x-1-lueftung-000001", MAC_A, room_sensor=True)
+    ent_reg = er.async_get(hass)
+    before = {e.id: e.entity_id for e in er.async_entries_for_device(ent_reg, node.device_id)}
+    house = await setup_integration(hass)
+
+    def at(device_id: str) -> dict[str, str]:
+        found = er.async_entries_for_device(ent_reg, device_id, include_disabled_entities=True)
+        assert all(e.disabled_by is None for e in found)
+        return {e.id: e.entity_id for e in found}
+
+    await _settle(hass)
+    own = _device(hass, MAC_A).id
+    assert at(own) == before
+    assert at(node.device_id) == {}
+    found = house.runtime_data.nodes[MAC_A]
+    assert found.device_id == node.device_id
+    assert found.owns(hass, node.eid("Raumtemperatur"))
+    assert found.available(hass)
+    assert calls_of(node, "aussenluft")
+
+    # ESPHome lädt neu und ordnet eine Entität wieder seinem Gerät zu
+    entry = ent_reg.async_get(node.eid("Busrolle"))
+    esphome = hass.config_entries.async_entries("esphome")[0]
+    ent_reg.async_get_or_create(
+        "sensor", "esphome", entry.unique_id, config_entry=esphome, device_id=node.device_id
+    )
+    assert len(at(node.device_id)) == 1
+    await _settle(hass)
+    assert at(own) == before
+
+    entry_id = node_entry(hass, MAC_A).entry_id
+    if end == "remove":
+        await hass.config_entries.async_remove(entry_id)
+    else:
+        await hass.config_entries.async_set_disabled_by(entry_id, ConfigEntryDisabler.USER)
+    await _settle(hass)
+    assert at(node.device_id) == before
+    assert set(house.runtime_data.nodes) == set()
