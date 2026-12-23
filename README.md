@@ -4,7 +4,7 @@ Home-Assistant-Integration (Custom Component, HACS) für die
 [Lüftungsknoten](https://github.com/themicro1/Lueftungsknoten) – ESPHome-Knoten (ESP32-C6, Thread, RS-485), die
 dezentrale inVENTer-Lüfter mit Wärmerückgewinnung steuern.
 
-> **Status: 0.9.0 (Diagnosekarte).** Senden, Entitäten und Einrichtung laufen mit einem echten Knoten
+> **Status: 0.9.1 (Diagnosekarte).** Senden, Entitäten und Einrichtung laufen mit einem echten Knoten
 > (Firmware 2.12.0). Das Hinzufügen über „Entdeckt“ ist mit nachgebildeten Knoten geprüft.
 > Bis zum Umstieg übernimmt eine Automation die Aufgabe: [`beispiele/uebergang-automation.yaml`](beispiele/uebergang-automation.yaml).
 
@@ -239,6 +239,8 @@ type: custom:lueftungsknoten-diagnose-card
 - **Diagnosekarte** (Firmware ab 2.11.0): Die Kurven kommen aus dem Arbeitsspeicher des Knotens, nicht aus dem
   Recorder. Beim ersten Öffnen liest die Integration den ganzen Puffer, danach jede Minute nur, was neu ist, und nur
   solange die Karte sichtbar ist. Nach einem Neustart des Knotens beginnen die Kurven neu.
+  In der Tabelle steht bei zwei Lüftern je Phase nur der mit Zuluft (nur dort gibt es eine Wärmerückgewinnung);
+  der andere läuft in derselben Zeit auf Abluft.
 - **Verlauf** (Haus, Luftweg) kommt aus dem Recorder und braucht einen eigenen Feuchtesensor am Knoten; sonst entfällt er.
 - **Boost** überlagert die Betriebsart und wird deshalb getrennt geschaltet; bei „Aus“ ist er gesperrt.
 
