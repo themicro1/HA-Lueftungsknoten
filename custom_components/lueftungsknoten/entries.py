@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.config_entries import SOURCE_IMPORT, ConfigEntry
 from homeassistant.const import CONF_MAC
-from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryNotReady
-from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.helpers.event import async_call_later
 
 from .const import CONF_NODES, DOMAIN
-from .node import discover_nodes
+from .node import ESPHOME_DOMAIN, discover_nodes
 
 if TYPE_CHECKING:
     from .hub import LueftungsHub
@@ -20,6 +22,7 @@ if TYPE_CHECKING:
 # Entitäten) und eines hier. Ältere führen beide Einträge am selben Gerät.
 _DEVICE_PER_ENTRY = hasattr(dr.DeviceEntry, "config_entry_id")
 _MIRRORED = ("area_id", "name_by_user")
+_ADOPT_DELAY = 1.0  # s; ESPHome legt seine Entitäten in einem Rutsch an
 
 
 def is_node_entry(entry: ConfigEntry) -> bool:
@@ -101,9 +104,11 @@ def async_setup_node_device(hass: HomeAssistant, entry: ConfigEntry) -> None:
         manufacturer="Lüftungsknoten",
         model="Knoten",
         name=node.name,
+        sw_version=node.sw_version,
         via_device_id=node.device_id,
     )
     _mirror(dev_reg, node.device_id, device.id)
+    _async_adopt_entities(hass, entry, node.device_id, device.id)
 
     @callback
     def device_updated(event: Event) -> None:
@@ -127,3 +132,54 @@ def _mirror(dev_reg: dr.DeviceRegistry, source_id: str, target_id: str) -> None:
     changes = {key: getattr(source, key) for key in _MIRRORED if getattr(source, key) != getattr(target, key)}
     if changes:
         dev_reg.async_update_device(target_id, **changes)
+
+
+@callback
+def _async_adopt_entities(hass: HomeAssistant, entry: ConfigEntry, esphome_id: str, own_id: str) -> None:
+    """Entitäten des Knotens an seinem Gerät unter "Lüftungsknoten" zeigen.
+
+    Sie gehören weiter ESPHome, nur die Zuordnung zum Gerät ändert sich; Entity-ID und Verlauf bleiben.
+    ESPHome ordnet sie bei jedem Laden wieder seinem Gerät zu, deshalb wird danach erneut verschoben.
+    """
+    ent_reg = er.async_get(hass)
+    pending: CALLBACK_TYPE | None = None
+
+    @callback
+    def move(source_id: str, target_id: str) -> None:
+        for entity in er.async_entries_for_device(ent_reg, source_id, include_disabled_entities=True):
+            if entity.platform == ESPHOME_DOMAIN:
+                ent_reg.async_update_entity(entity.entity_id, device_id=target_id)
+
+    @callback
+    def adopt(_now: datetime) -> None:
+        nonlocal pending
+        pending = None
+        move(esphome_id, own_id)
+
+    @callback
+    def schedule() -> None:
+        # Verzögert: Eine Entität, die gerade angelegt wird, bemerkt die Änderung sonst nicht
+        nonlocal pending
+        if pending is None:
+            pending = async_call_later(hass, _ADOPT_DELAY, adopt)
+
+    @callback
+    def entity_updated(event: Event) -> None:
+        if event.data["action"] == "remove":
+            return
+        entity = ent_reg.async_get(event.data["entity_id"])
+        if entity is not None and entity.device_id == esphome_id and entity.platform == ESPHOME_DOMAIN:
+            schedule()
+
+    @callback
+    def give_back() -> None:
+        """Beim Entladen zurückgeben, sonst träfe Deaktivieren oder Löschen dieses Eintrags die Entitäten."""
+        unsubscribe()
+        if pending is not None:
+            pending()
+        if dr.async_get(hass).async_get(esphome_id) is not None:
+            move(own_id, esphome_id)
+
+    move(esphome_id, own_id)
+    unsubscribe = hass.bus.async_listen(er.EVENT_ENTITY_REGISTRY_UPDATED, entity_updated)
+    entry.async_on_unload(give_back)

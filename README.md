@@ -4,7 +4,7 @@ Home-Assistant-Integration (Custom Component, HACS) für die
 [Lüftungsknoten](https://github.com/themicro1/Lueftungsknoten) – ESPHome-Knoten (ESP32-C6, Thread, RS-485), die
 dezentrale inVENTer-Lüfter mit Wärmerückgewinnung steuern.
 
-> **Status: 0.8.0 (Knoten unter „Entdeckt“).** Senden, Entitäten und Einrichtung laufen mit einem echten Knoten
+> **Status: 0.8.1 (Knoten unter „Entdeckt“).** Senden, Entitäten und Einrichtung laufen mit einem echten Knoten
 > (Firmware 2.12.0). Das Hinzufügen über „Entdeckt“ ist mit nachgebildeten Knoten geprüft.
 > Bis zum Umstieg übernimmt eine Automation die Aufgabe: [`beispiele/uebergang-automation.yaml`](beispiele/uebergang-automation.yaml).
 
@@ -47,8 +47,11 @@ Danach steht der Knoten mit eigenem Eintrag und Gerät unter „Lüftungsknoten�
 nicht an. „Ignorieren“ blendet ihn dauerhaft aus; „Integration hinzufügen“ → „Lüftungsknoten“ zeigt alle noch
 fehlenden Knoten, auch ignorierte. Den Eintrag löschen nimmt den Knoten nur hier heraus, bei ESPHome bleibt er.
 
-Die Entitäten des Knotens bleiben an seinem ESPHome-Gerät. Neuere Versionen von Home Assistant führen je Integration
-ein eigenes Gerät; Bereich und Name gelten dann für beide, egal an welchem du sie änderst.
+Home Assistant führt seit 2026.8 je Integration ein eigenes Gerät, der Knoten hat also eines bei ESPHome und eines bei
+Lüftungsknoten. Die Integration zeigt alle Entitäten des Knotens am Gerät unter „Lüftungsknoten“; Entity-IDs und
+Verlauf bleiben, die Verbindung läuft weiter über ESPHome. Beim Start ordnet ESPHome sie kurz seinem Gerät zu, eine
+Sekunde später stehen sie wieder hier. Bereich und Name gelten für beide Geräte, egal an welchem du sie änderst.
+Löschst oder deaktivierst du den Eintrag, gehen die Entitäten zurück an das ESPHome-Gerät.
 
 **Konfigurieren** gibt es am Eintrag „Lüftungsknoten“ (Haus) und an jedem Knoten:
 
@@ -167,7 +170,7 @@ selbst einträgst, bleiben; ändern sich Entitäten der Knoten, werden leere Fel
 
 ## Entitäten
 
-Eigene Entitäten nur dort, wo sie etwas zusammenfassen; die Werte der Knoten bleiben an den ESPHome-Geräten.
+Eigene Entitäten nur dort, wo sie etwas zusammenfassen; die Werte der Knoten kommen aus ihren ESPHome-Entitäten.
 
 | Gerät | Entität | Inhalt |
 |---|---|---|

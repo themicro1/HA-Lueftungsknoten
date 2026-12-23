@@ -100,7 +100,7 @@ def suggest_room_sources(hass: HomeAssistant, node: Node) -> tuple[str | None, s
     dev_reg = dr.async_get(hass)
     by_device: dict[str, dict[str, str]] = {}
     for entry in ent_reg.entities.values():
-        if entry.domain != "sensor" or entry.disabled_by or entry.device_id in (None, node.device_id):
+        if entry.domain != "sensor" or entry.disabled_by or entry.device_id in {None, *node.device_ids}:
             continue
         area = entry.area_id
         if area is None and (device := dev_reg.async_get(entry.device_id)) is not None:
@@ -127,7 +127,7 @@ def suggest_presence(hass: HomeAssistant, node: Node) -> list[str]:
     for entry in ent_reg.entities.values():
         if entry.disabled_by or entry.hidden_by or entry.entity_category is not None:
             continue
-        if entry.device_id == node.device_id:
+        if entry.device_id in node.device_ids:
             continue
         area = entry.area_id
         if area is None and entry.device_id and (device := dev_reg.async_get(entry.device_id)):

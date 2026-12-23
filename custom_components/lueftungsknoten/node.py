@@ -23,6 +23,7 @@ from homeassistant.helpers import (
 from homeassistant.util import slugify
 
 from .const import (
+    DOMAIN,
     HOUSE_SCOPE,
     MIN_FIRMWARE,
     NODE_MANUFACTURER,
@@ -125,7 +126,8 @@ def has_value(state: State | None) -> bool:
 class Node:
     """Ein Lüfterknoten (ESPHome-Gerät)."""
 
-    device_id: str
+    device_id: str  # bei ESPHome
+    device_ids: set[str]  # auch das Gerät unter "Lüftungsknoten"; an einem von beiden hängen die Entitäten
     mac: str
     name: str
     esphome_name: str | None
@@ -272,7 +274,7 @@ class Node:
         if not entity_id:
             return False
         entry = er.async_get(hass).async_get(entity_id)
-        return entry is not None and entry.device_id == self.device_id
+        return entry is not None and entry.device_id in self.device_ids
 
     def unconfigured(self, hass: HomeAssistant) -> bool:
         """Adresse 0: Knoten bleibt still."""
@@ -355,24 +357,34 @@ def _esphome_name(hass: HomeAssistant, device: dr.DeviceEntry) -> str | None:
 
 def discover_nodes(hass: HomeAssistant) -> dict[str, Node]:
     """Alle Lüfterknoten aus Geräte- und Entitätsregister, Schlüssel = MAC (klein, mit ':')."""
-    dev_reg = dr.async_get(hass)
     ent_reg = er.async_get(hass)
     nodes: dict[str, Node] = {}
-    for device in _devices(dev_reg):
-        if device.disabled:
-            continue
+    candidates: list[tuple[str, dr.DeviceEntry]] = []
+    own: dict[str, str] = {}  # MAC -> Gerät des Knotens bei dieser Integration
+    for device in _devices(dr.async_get(hass)):
         mac = next(
             (value.lower() for conn, value in device.connections if conn == dr.CONNECTION_NETWORK_MAC),
             None,
         )
         if mac is None:
             continue
-        entries = er.async_entries_for_device(ent_reg, device.id, include_disabled_entities=True)
+        if any(identifier[0] == DOMAIN for identifier in device.identifiers):
+            own[mac] = device.id
+        elif not device.disabled:
+            candidates.append((mac, device))
+    for mac, device in candidates:
+        device_ids = {device.id, own.get(mac, device.id)}
+        entries = [
+            entry
+            for device_id in device_ids
+            for entry in er.async_entries_for_device(ent_reg, device_id, include_disabled_entities=True)
+        ]
         if not _is_node_device(device, entries):
             continue
         entities = _map_entities([e for e in entries if e.disabled_by is None])
         node = Node(
             device_id=device.id,
+            device_ids=device_ids,
             mac=mac,
             name=device.name_by_user or device.name or mac,
             esphome_name=_esphome_name(hass, device),
