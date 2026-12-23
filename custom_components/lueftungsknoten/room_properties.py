@@ -69,7 +69,7 @@ PUBLISHED_FIELDS: dict[str, tuple[str, ...]] = {
     "state_entity": ("state",),
     "strength_entity": ("strength",),
     "co2_entity": ("co2",),
-    "heat_recovery_entity": ("hrv_1_day", "hrv_1"),
+    "heat_recovery_entity": ("hrv_1_day", "hrv_1_mean", "hrv_1"),
     "problem_entity": ("fan_fault",),
     "room_logic_entity": ("room_logic",),
 }
