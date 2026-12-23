@@ -6,7 +6,7 @@ from datetime import timedelta
 from typing import Final
 
 DOMAIN: Final = "lueftungsknoten"
-VERSION: Final = "0.5.0"
+VERSION: Final = "0.6.0"
 
 # Optionen
 CONF_OUTDOOR_TEMPERATURE: Final = "outdoor_temperature"
@@ -29,6 +29,7 @@ VALUE_LIFETIME: Final = timedelta(minutes=30)  # so lange gilt ein Wert im Knote
 ACTION_OUTDOOR: Final = "aussenluft"
 ACTION_ROOM: Final = "raumwerte"
 ACTION_PRESENCE: Final = "anwesenheit"
+ACTION_DIAGNOSE: Final = "diagnose"  # ab Firmware 2.11.0, nur lesen
 
 # Firmware
 MIN_FIRMWARE: Final = (2, 10, 0)

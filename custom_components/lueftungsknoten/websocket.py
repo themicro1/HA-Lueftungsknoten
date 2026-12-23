@@ -10,6 +10,7 @@ from homeassistant.helpers import entity_registry as er
 import voluptuous as vol
 
 from .const import DOMAIN
+from .reader import ReadError
 
 
 def _hub(hass: HomeAssistant):
@@ -48,6 +49,7 @@ def async_register_websocket(hass: HomeAssistant) -> None:
     """Befehle registrieren."""
     websocket_api.async_register_command(hass, ws_overview)
     websocket_api.async_register_command(hass, ws_subscribe)
+    websocket_api.async_register_command(hass, ws_live)
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/overview"})
@@ -82,6 +84,24 @@ def ws_subscribe(hass: HomeAssistant, connection: websocket_api.ActiveConnection
     connection.subscriptions[msg["id"]] = hub.async_add_listener(forward)
     connection.send_result(msg["id"])
     forward()
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/live", vol.Required("mac"): str})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_live(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Livewerte eines Knotens lesen (Diagnose, nur für Administratoren)."""
+    hub = _hub(hass)
+    node = hub.nodes.get(msg["mac"]) if hub else None
+    if node is None:
+        connection.send_error(msg["id"], "not_found", "Knoten nicht gefunden")
+        return
+    try:
+        values = await hub.reader.async_live(node)
+    except ReadError as err:
+        connection.send_error(msg["id"], "read_failed", str(err))
+        return
+    connection.send_result(msg["id"], values)
 
 
 __all__ = ["async_register_websocket", "build_overview"]

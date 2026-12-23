@@ -4,8 +4,8 @@ Home-Assistant-Integration (Custom Component, HACS) für die
 [Lüftungsknoten](https://github.com/themicro1/Lueftungsknoten) – ESPHome-Knoten (ESP32-C6, Thread, RS-485), die
 dezentrale inVENTer-Lüfter mit Wärmerückgewinnung steuern.
 
-> **Status: 0.5.0 (drei Karten: Haus, Luftweg, Liste).** Senden und Entitäten laufen mit einem echten Knoten; die Karten sind
-> mit nachgebildeten Werten im Browser geprüft, noch nicht in Home Assistant.
+> **Status: 0.6.0 (Diagnose auf Abruf).** Senden und Entitäten laufen mit einem echten Knoten. Karten und Abruf sind mit
+> nachgebildeten Werten geprüft, noch nicht mit einem Knoten ab Firmware 2.11.0.
 > Bis zum Umstieg übernimmt eine Automation die Aufgabe: [`beispiele/uebergang-automation.yaml`](beispiele/uebergang-automation.yaml).
 
 ## Aufgabe
@@ -87,7 +87,7 @@ steht dort, welche Geräte es im Raum gibt und in welcher Entität ihre wichtige
 | `strength_entity` | Lüfterstärke aktuell |
 | `temperature_entity`, `humidity_entity` | Raumtemperatur, Luftfeuchte (nur mit eigenem Raumsensor) |
 | `co2_entity` | CO₂ (wenn vorhanden) |
-| `heat_recovery_entity` | WRG Lüfter 1 Tagesmittel (sonst letzte Phase) |
+| `heat_recovery_entity` | WRG Lüfter 1 Tagesmittel (sonst Mittel 10 min, letzte Phase) |
 | `problem_entity` | Lüfterfehler |
 | `room_logic_entity` | Raumlogik |
 
@@ -164,9 +164,11 @@ type: custom:lueftungsknoten-card
 # show_hrv: true          # Wärmerückgewinnung in den Einzelheiten
 ```
 
-- **Zuluft/Abluft live:** Die Pfeile brauchen „Richtung Lüfter 1/2“ des Knotens. Beide sind ab Werk deaktiviert, weil
-  sie bei jedem Wechsel melden. Ohne sie zeigt die Karte Doppelpfeile (Wechselbetrieb); beim Abtauen und bei fester
-  Richtung stimmt die Richtung trotzdem.
+- **Livewerte** (Richtung, Temperaturen, Wärmerückgewinnung und Dauer der letzten Phase) liest die Karte ab Firmware
+  2.11.0 direkt vom Knoten, nur für Administratoren und nur solange sie sichtbar ist (Luftweg alle 10 s, Liste mit
+  `details` alle 30 s). Alle anderen sehen die 10-Minuten-Werte aus Home Assistant: Mittel der Wärmerückgewinnung,
+  Temperaturen als Spanne („16…21°“) und Doppelpfeile im Wechselbetrieb; beim Abtauen und bei fester Richtung stimmt
+  die Richtung trotzdem. Mit älterer Firmware kommen die Werte wie bisher aus den Entitäten.
 - **Verlauf** kommt aus dem Recorder und braucht einen eigenen Feuchtesensor am Knoten; sonst entfällt er.
 - **Boost** überlagert die Betriebsart und wird deshalb getrennt geschaltet; bei „Aus“ ist er gesperrt.
 
@@ -175,6 +177,13 @@ type: custom:lueftungsknoten-card
 Geräte & Dienste → Lüftungsknoten → ⋮ → Diagnose herunterladen: je Knoten Version, Busrolle, Stockwerk, Adresse,
 „Eingänge“, Raumlogik, verfügbare Aktionen, Optionen, Warnungen und die zuletzt gesendeten Werte mit Ergebnis.
 Bereichsnamen sind nicht enthalten.
+
+Ab Firmware 2.11.0 liest der Download zusätzlich den Puffer jedes Knotens (`diagnosepuffer`): Livewerte, Verlauf alle
+30 s, jede Phase und Thread-Werte alle 5 min, jeweils die letzten 24 h seit dem letzten Neustart des Knotens. Diese
+Werte belasten weder Funk noch Recorder, solange niemand sie abruft.
+
+Karte und Download geben die Werte nur an Administratoren. Die ESPHome-Aktion `esphome.<knoten>_diagnose` selbst prüft
+Home Assistant nicht auf Adminrechte; sie liest nur und ändert nichts.
 
 ## Umstieg von der Übergangs-Automation
 

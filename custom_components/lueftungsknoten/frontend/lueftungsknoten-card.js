@@ -7,7 +7,7 @@
  * aus hass.states. Keine Abhängigkeiten, kein Build-Schritt.
  */
 
-const CARD_VERSION = "0.5.0";
+const CARD_VERSION = "0.6.0";
 
 const TEXT = {
   de: {
@@ -249,6 +249,9 @@ const historyKind = (state) => {
   return "normal";
 };
 const HISTORY_REFRESH = 10 * 60 * 1000;
+// Livewerte (Firmware ab 2.11.0) liest die Karte nur, solange sie sichtbar ist
+const LIVE_REFRESH = 10 * 1000;
+const LIVE_REFRESH_LIST = 30 * 1000;
 
 /** Gemeinsames Gerüst: Abo der Übersicht, Werte lesen, nur bei Änderung neu zeichnen. */
 class LueftungsBase extends HTMLElement {
@@ -258,6 +261,7 @@ class LueftungsBase extends HTMLElement {
     this._overview = undefined; // undefined = lädt, null = nicht eingerichtet
     this._unsub = null;
     this._renderQueued = false;
+    this._live = {}; // MAC -> { at, busy, values }
   }
 
   static getStubConfig() {
@@ -278,9 +282,13 @@ class LueftungsBase extends HTMLElement {
 
   connectedCallback() {
     if (this._hass && !this._unsub) this._subscribe();
+    this._liveTimer ??= setInterval(() => this._pollLive(), 2000);
   }
 
   disconnectedCallback() {
+    clearInterval(this._liveTimer);
+    this._liveTimer = undefined;
+    this._live = {};
     if (this._unsub) {
       this._unsub.then((unsub) => unsub()).catch(() => {});
       this._unsub = null;
@@ -385,8 +393,54 @@ class LueftungsBase extends HTMLElement {
     return { temperature, humidity };
   }
 
+  /** Unterklassen: { nodes, every } – welche Knoten gerade Livewerte brauchen und wie oft (ms). */
+  _liveWanted() {
+    return { nodes: [], every: LIVE_REFRESH };
+  }
+
+  /** Livewerte lesen: nur für Administratoren, nur solange die Karte zu sehen ist. */
+  _pollLive() {
+    if (!this._hass?.callWS || !this._hass.user?.is_admin || document.visibilityState === "hidden") return;
+    if (!this.getClientRects().length) return;
+    const { nodes, every } = this._liveWanted();
+    for (const node of nodes) {
+      if (!node.live || !node.available) continue;
+      const entry = (this._live[node.mac] ??= { at: 0 });
+      if (entry.busy || Date.now() - entry.at < every) continue;
+      entry.busy = true;
+      this._hass
+        .callWS({ type: "lueftungsknoten/live", mac: node.mac })
+        .then((values) => {
+          entry.values = values;
+        })
+        .catch(() => {
+          entry.values = undefined; // lieber keine als alte Werte
+        })
+        .finally(() => {
+          entry.busy = false;
+          entry.at = Date.now();
+          this._queueRender();
+        });
+    }
+  }
+
+  /** Livewert: Entität (Firmware bis 2.10.x), sonst der zuletzt gelesene Wert. */
+  _liveValue(node, key) {
+    return this._value(node.entities?.[key]) ?? this._live[node.mac]?.values?.[key] ?? undefined;
+  }
+
+  _liveNum(node, key) {
+    const v = parseFloat(this._liveValue(node, key));
+    return Number.isFinite(v) ? v : undefined;
+  }
+
+  /** Wärmerückgewinnung eines Lüfters: letzte Phase, sonst Mittel über 10 min. */
+  _hrvOf(node, index) {
+    return this._liveNum(node, `hrv_${index}`) ?? this._num(node.entities?.[`hrv_${index}_mean`]);
+  }
+
   _hrv(node) {
-    const values = [this._num(node.entities?.hrv_1), this._num(node.entities?.hrv_2)].filter((v) => v !== undefined);
+    const values = [this._hrvOf(node, 1), this._hrvOf(node, 2)].filter((v) => v !== undefined);
     return values.length ? values.reduce((a, b) => a + b, 0) / values.length : undefined;
   }
 
@@ -470,6 +524,10 @@ class LueftungsknotenCard extends LueftungsBase {
     ]);
   }
 
+  _liveWanted() {
+    return { nodes: this._config?.details ? this._nodes() : [], every: LIVE_REFRESH_LIST };
+  }
+
   _row(node, t) {
     const e = node.entities || {};
     const online = node.available;
@@ -480,10 +538,10 @@ class LueftungsknotenCard extends LueftungsBase {
     if (room.humidity !== undefined) values.push(`${this._number(room.humidity)} %`);
     const details = [];
     if (this._config.details && online) {
-      const dirs = [this._value(e.direction_1), this._value(e.direction_2)].filter(Boolean);
+      const dirs = [this._liveValue(node, "direction_1"), this._liveValue(node, "direction_2")].filter(Boolean);
       if (dirs.length) details.push(dirs.map((d) => t.direction[d] || d).join(" / "));
-      const phase = this._fmt(e.last_phase, 0);
-      if (phase) details.push(`${t.phase} ${phase}`);
+      const phase = this._liveNum(node, "last_phase") ?? this._num(e.phase_mean);
+      if (phase !== undefined) details.push(`${t.phase} ${this._number(phase)} s`);
       const logic = this._value(e.room_logic);
       if (logic && logic !== "aus" && logic !== this._value(e.state)) details.push(`${t.room_logic}: ${logic}`);
       const hrv = this._hrv(node);
@@ -539,6 +597,10 @@ class LueftungsknotenCard extends LueftungsBase {
 
 /** Luftweg eines Knotens; auch Detailansicht der Hauskarte. */
 class LueftungsAirflowBase extends LueftungsBase {
+  _liveWanted() {
+    return { nodes: this._shown ? [this._shown] : [], every: LIVE_REFRESH };
+  }
+
   _why(node, t) {
     const e = node.entities || {};
     if (!node.available) return "";
@@ -554,11 +616,11 @@ class LueftungsAirflowBase extends LueftungsBase {
     return "";
   }
 
-  /** Richtung je Lüfter. „Richtung Lüfter x“ ist ab Werk deaktiviert: dann nur, was der Zustand sicher sagt. */
+  /** Richtung je Lüfter; ohne Livewerte (kein Administrator, ältere Firmware) nur, was der Zustand sicher sagt. */
   _direction(node, index) {
     const e = node.entities || {};
     if (!node.available || !this._pct(e.strength)) return "none";
-    const direct = this._value(e[`direction_${index}`]);
+    const direct = this._liveValue(node, `direction_${index}`);
     if (direct === "Zuluft" || direct === "Abluft") return direct;
     if (direct === "Aus") return "none";
     if (this._value(e.defrosting) === "on") return "Abluft";
@@ -569,9 +631,16 @@ class LueftungsAirflowBase extends LueftungsBase {
   _duct(node, index, y, t) {
     const e = node.entities || {};
     const dir = this._direction(node, index);
+    // Livewert, sonst die Spanne der letzten 10 min
     const temp = (key) => {
-      const v = node.available ? this._num(e[`${key}_${index}`]) : undefined;
-      return v === undefined ? "–" : `${this._number(v, 1)}°`;
+      if (!node.available) return "–";
+      const v = this._liveNum(node, `${key}_${index}`);
+      if (v !== undefined) return `${this._number(v, 1)}°`;
+      const low = this._num(e[`${key}_${index}_min`]);
+      const high = this._num(e[`${key}_${index}_max`]);
+      if (low === undefined || high === undefined) return "–";
+      const [a, b] = [this._number(low), this._number(high)];
+      return a === b ? `${a}°` : `${a}…${b}°`;
     };
     const arrow = (x1, x2) => {
       if (dir === "none") return "";
@@ -582,7 +651,7 @@ class LueftungsAirflowBase extends LueftungsBase {
       return `<g fill="none" stroke="var(${inward ? "--lk-cold" : "--lk-warm"})" stroke-width="4"><line class="flow" x1="${a}" y1="${y}" x2="${b - 6 * s}" y2="${y}" stroke-dasharray="14 10"></line><path d="M${b - 9 * s} ${y - 8}L${b} ${y}L${b - 9 * s} ${y + 8}" stroke-linecap="round" stroke-linejoin="round"></path></g>`;
     };
     const ribs = Array.from({ length: 13 }, (_, i) => `M${156 + i * 8} ${y - 19}V${y + 19}`).join("");
-    const hrv = node.available && this._value(e.defrosting) !== "on" ? this._num(e[`hrv_${index}`]) : undefined;
+    const hrv = node.available && this._value(e.defrosting) !== "on" ? this._hrvOf(node, index) : undefined;
     return `<rect x="132" y="${y - 23}" width="144" height="46" fill="var(--lk-card)"></rect>
       <rect x="148" y="${y - 19}" width="112" height="38" rx="3" fill="url(#storage)"></rect>
       <path d="${ribs}" stroke="var(--lk-card)" stroke-width="1.5" opacity=".55"></path>
@@ -595,7 +664,7 @@ class LueftungsAirflowBase extends LueftungsBase {
 
   _wall(node, t) {
     const e = node.entities || {};
-    const twin = Boolean(e.inside_2 || e.hrv_2 || e.direction_2);
+    const twin = Boolean(e.inside_2 || e.inside_2_min || e.hrv_2 || e.hrv_2_day || e.direction_2);
     const height = twin ? 206 : 136;
     const outside = this._num(this._overview.outdoor?.temperature);
     const room = this._room(node).temperature;
@@ -844,6 +913,7 @@ class LueftungsknotenHouseCard extends LueftungsAirflowBase {
   _body(t) {
     const nodes = this._nodes();
     const open = nodes.find((n) => n.mac === this._open);
+    this._shown = open;
     if (open)
       return `<div class="tabs"><button type="button" class="mode" data-action="close" data-key="close"><ha-icon icon="mdi:arrow-left"></ha-icon>${esc(t.back)}</button></div>${this._airflow(open, t)}`;
     const title = this._title(t);

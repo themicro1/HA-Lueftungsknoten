@@ -1,11 +1,13 @@
-"""Diagnose-Download: Knoten, Rollen, Eingänge, zuletzt gesendete Werte."""
+"""Diagnose-Download: Knoten, Rollen, Eingänge, gesendete Werte, Diagnosepuffer der Knoten."""
 
 from __future__ import annotations
 
+import asyncio
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.core import HomeAssistant
 
+from .const import ACTION_DIAGNOSE
 from .hub import node_options
 
 if TYPE_CHECKING:
@@ -18,6 +20,15 @@ async def async_get_config_entry_diagnostics(
     """Diagnose des Config-Entries (keine Bereichsnamen, keine Secrets)."""
     hub = entry.runtime_data
     nodes = []
+    # Knoten gleichzeitig lesen, je Knoten nacheinander
+    readable = [n for n in hub.nodes.values() if n.available(hass) and n.supports(hass, ACTION_DIAGNOSE)]
+    buffers = dict(
+        zip(
+            [n.mac for n in readable],
+            await asyncio.gather(*(hub.reader.async_all(n) for n in readable)),
+            strict=True,
+        )
+    )
     for node in sorted(hub.nodes.values(), key=lambda n: n.name):
         nodes.append(
             {
@@ -35,7 +46,7 @@ async def async_get_config_entry_diagnostics(
                 "eigener_raumsensor": node.has_own_room_sensor(hass),
                 "aktionen": {
                     action: node.supports(hass, action)
-                    for action in ("aussenluft", "raumwerte", "anwesenheit")
+                    for action in ("aussenluft", "raumwerte", "anwesenheit", ACTION_DIAGNOSE)
                 },
                 "optionen": node_options(entry, node.mac),
                 "warnungen": hub.node_warnings(node),
@@ -49,6 +60,7 @@ async def async_get_config_entry_diagnostics(
                     for action, sent in hub.sent.get(node.mac, {}).items()
                 },
                 "entitaeten": dict(sorted(node.entities.items())),
+                "diagnosepuffer": buffers.get(node.mac),
             }
         )
     return {

@@ -26,6 +26,7 @@ from homeassistant.util import dt as dt_util
 import voluptuous as vol
 
 from .const import (
+    ACTION_DIAGNOSE,
     ACTION_OUTDOOR,
     ACTION_PRESENCE,
     ACTION_ROOM,
@@ -58,6 +59,7 @@ from .const import (
     WARN_UNCONFIGURED,
 )
 from .node import ESPHOME_DOMAIN, Node, discover_nodes, has_value
+from .reader import DiagnoseReader
 from .room_properties import RoomPropertiesLink
 
 _LOGGER = logging.getLogger(__name__)
@@ -190,6 +192,7 @@ class LueftungsHub:
         self._presence_map: dict[str, set[str]] = {}
         self._role_map: dict[str, str] = {}
         self._lock = asyncio.Lock()
+        self.reader = DiagnoseReader(hass)
         self.room_properties = RoomPropertiesLink(hass, lambda: self.nodes, self._on_rooms_changed)
         self._force_nodes: set[str] = set()
         self._presence_nodes: set[str] = set()
@@ -301,7 +304,9 @@ class LueftungsHub:
             return
         service = str(event.data.get("service", ""))
         for node in self.nodes.values():
-            if service in {node.service_name(a) for a in (ACTION_OUTDOOR, ACTION_ROOM, ACTION_PRESENCE)}:
+            if service in {
+                node.service_name(a) for a in (ACTION_OUTDOOR, ACTION_ROOM, ACTION_PRESENCE, ACTION_DIAGNOSE)
+            }:
                 # Knoten gerade (neu) verbunden, z. B. nach OTA auf 2.10.0
                 self._force_nodes.add(node.mac)
                 self._rediscover_debouncer.async_schedule_call()
@@ -668,6 +673,7 @@ class LueftungsHub:
             "version": node.version_text(hass),
             "firmware_ok": node.firmware_ok(hass),
             "available": node.available(hass),
+            "live": node.supports(hass, ACTION_DIAGNOSE),
             "role": node.role(hass),
             "own_room_sensor": node.has_own_room_sensor(hass),
             "room": self.room_overview(node),

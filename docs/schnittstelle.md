@@ -1,7 +1,7 @@
 # Schnittstelle der Lüftungsknoten (Kurzfassung)
 
 Maßgeblich ist [Lueftungsknoten/docs/home-assistant.md](https://github.com/themicro1/Lueftungsknoten/blob/main/docs/home-assistant.md).
-Stand Firmware 2.10.0.
+Stand Firmware 2.11.0.
 
 ## Knoten erkennen
 
@@ -37,6 +37,7 @@ Config-Entry der ESPHome-Integration.
 | `aussenluft` | `temperatur: float` (°C), `feuchte: float` (% rF) | Koordinator je Bus |
 | `raumwerte` | `temperatur: float`, `feuchte: float` | alle Knoten mit bekannter Quelle; ein eigener SHT45/SCD41 hat im Knoten Vorrang, solange er misst (Ersatz bei Ausfall ab 2.10.2) |
 | `anwesenheit` | `anwesend: bool` | Knoten mit Raumlogik |
+| `diagnose` (ab 2.11.0, nur mit Antwort) | `teil: string` (`live`, `verlauf`, `phasen`, `funk`), `ab: int` | jeder Knoten, nur bei Bedarf |
 
 - Senden alle 5 min und bei Änderung. Jeder Wert gilt im Knoten 30 min.
 - Unbekannt: Wert außerhalb des gültigen Bereichs senden (z. B. `-999`).
@@ -48,12 +49,24 @@ Config-Entry der ESPHome-Integration.
   fallen nicht auf. Dann eine andere Quelle wählen.
 - „Eingänge“ zeigt nach dem Senden die Herkunft (HA / Bus / eigener Sensor) – zur Kontrolle.
 
+## Diagnose auf Abruf
+
+`reader.py` ruft `diagnose` auf. `live` liefert einzelne Werte (Karten, 3 s zwischengespeichert), die übrigen Teile
+Sätze fester Länge in Blöcken; gelesen wird, bis `naechster` = `ende`. Feldlisten und Satzformate stehen in der
+maßgeblichen Seite. Unbekannte Felder am Satzende werden übergangen. Karten fragen über den Websocket-Befehl
+`lueftungsknoten/live` (`mac`), nur für Administratoren; `live: true` in `lueftungsknoten/overview` heißt, dass der
+Knoten die Aktion hat.
+
 ## Wichtige Entitäten für die Anzeige
 
 Zustand, Raumlogik, Lüfterstärke aktuell, Betriebsart, Stärke Stockwerk, Luftbilanz Stockwerk, Busrolle, Teilnehmer
 am Bus, Adresskonflikt, Lüfter x innen/außen, Raumtemperatur/Luftfeuchte, Taupunkt, Fenster Taupunktreserve,
 Fenster Beschlaggefahr/nass/trocknen, Frost, Abtauen, Luftstrom, Abtaugrund, Letzte Phase, Letzter Zyklus,
 Wechselbedarf, WRG Lüfter x letzte Phase/Tagesmittel, Lüfterfehler, Thread Signal/Linkqualität.
+
+Ab 2.11.0 neu: WRG Lüfter x Mittel 10 min, Phasendauer Mittel 10 min, Lüfter x innen/außen Minimum/Maximum 10 min. Dafür entfallen
+als Entität: Lüfter x innen/außen, Richtung Lüfter x, Luftstrom, Letzte Phase, Letzter Zyklus, Wechselbedarf und WRG
+Lüfter x letzte Phase (alle in `diagnose`, Teil `live`).
 
 ## Wie die Integration die Knoten findet
 
