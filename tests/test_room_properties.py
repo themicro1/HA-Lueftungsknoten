@@ -52,7 +52,7 @@ class FakeResult:
 class FakeApi(ModuleType):
     """Nachgebildetes ``custom_components.ha_room_properties.api`` (API_VERSION 2)."""
 
-    API_VERSION_CURRENT = 4
+    API_VERSION_CURRENT = 5
     API_VERSION_COMPATIBLE = 3
     SIGNAL_UPDATED = SIGNAL
     SourceElement = SourceElement
@@ -282,7 +282,7 @@ async def test_current_differs_warns_and_keeps_working(
     hass: HomeAssistant, fake_api: FakeApi, caplog: pytest.LogCaptureFixture
 ) -> None:
     """Abweichendes „current“: Warnung (Log, Reparatur), sonst läuft alles normal."""
-    fake_api.API_VERSION_CURRENT = 5
+    fake_api.API_VERSION_CURRENT = 6
     area = ar.async_get(hass).async_create("Raum A").id
     hass.states.async_set("climate.group_a", "auto", {"current_temperature": 20.6, "current_humidity": 46})
     fake_api.add("climate", area, climate_entity="climate.group_a")
@@ -290,7 +290,7 @@ async def test_current_differs_warns_and_keeps_working(
     await setup_integration(hass)
     assert calls_of(node, "raumwerte") == [{"temperatur": 20.6, "feuchte": 46.0}]
     assert "lueftungsknoten" in fake_api.sources
-    assert "andere API-Version (current 5, erwartet 4)" in caplog.text
+    assert "andere API-Version (current 6, erwartet 5)" in caplog.text
     issue = ir.async_get(hass).async_get_issue("lueftungsknoten", "room_properties_api")
     assert issue is not None and issue.translation_key == "room_properties_current_differs"
     assert build_overview(hass)["room_properties_api"] == "current_differs"
@@ -358,6 +358,6 @@ async def test_check_version_of_room_properties_is_used(hass: HomeAssistant, fak
     fake_api.check_version = check_version  # type: ignore[attr-defined]
     add_node(hass, "x-1-lueftung-aa0001", "AA:00:00:00:00:01")
     await setup_integration(hass)
-    assert asked and asked[0] == (4, 3)
+    assert asked and asked[0] == (5, 3)
     assert build_overview(hass)["room_properties_api"] == "incompatible"
     assert fake_api.sources == {}

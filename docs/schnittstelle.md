@@ -100,16 +100,16 @@ Lüfter x letzte Phase (alle in `diagnose`, Teil `live`).
 
 ## Raumeigenschaften
 
-Optional, ab Raumeigenschaften 0.4.0 (`ha_room_properties`, API current 4 / compatible 3):
+Optional, ab Raumeigenschaften 0.4.0 (`ha_room_properties`, API compatible 3; ohne Warnung ab 0.4.3 mit current 5):
 
 - Gelesen über `custom_components.ha_room_properties.api.query()` (Abfrage nach Namen, `API_VERSION` ≥ 2):
   `query(hass, "climate", ["climate_entity"], area_id=…, include_shared=False)` (Raumwerte aus
   `current_temperature`/`current_humidity` dieser Entität, wenn am Knoten nichts gewählt ist) und
   `query(hass, "window", ["name", "kind", "contacts", "covers", "actuators"], area_id=…)`; neu gelesen bei
   `SIGNAL_UPDATED`. Ältere Raumeigenschaften (typisierte API) werden nicht benutzt.
-- API-Versionen: `api.check_version(4, 3)` („ok“, „newer“, „incompatible“), sonst
+- API-Versionen: `api.check_version(5, 3)` („ok“, „newer“, „incompatible“), sonst
   `API_VERSION_CURRENT`/`API_VERSION_COMPATIBLE`, früher nur `API_VERSION` (gilt für beide; compatible erst ab 2).
-  Erwartet: current 4, compatible 3
+  Erwartet: current 5, compatible 3
   (`room_properties.py`: `EXPECTED_CURRENT`, `EXPECTED_COMPATIBLE`). current anders → Warnung; compatible anders
   → Warnung, keine Aufrufe mehr, gespeicherte Raumdaten (`.storage/lueftungsknoten.room_properties`). Warnung beim
   Start und täglich (Log, Reparatur `room_properties_api`). Übersicht: `room_properties_api` = `ok`,
