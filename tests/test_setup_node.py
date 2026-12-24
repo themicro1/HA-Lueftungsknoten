@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import re
 from typing import Any
 
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
@@ -273,6 +274,10 @@ def test_translations_complete() -> None:
         for step, form in FORMS.items():
             assert set(steps[step]["data"]) == set(form)
         assert set(texts["selector"]) == {"node_type", "sensor_mode", "priority"}
+        errors = set(
+            re.findall(r'FirmwareError\(\s*"(\w+)"', (base / "firmware.py").read_text(encoding="utf-8"))
+        )
+        assert set(texts["exceptions"]) == errors | {"firmware_nothing_to_do"}
 
 
 async def test_rename_zone(hass: HomeAssistant) -> None:

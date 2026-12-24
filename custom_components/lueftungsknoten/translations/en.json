@@ -298,6 +298,16 @@
       "bus_problem": {
         "name": "Bus problem"
       }
+    },
+    "button": {
+      "update_all": {
+        "name": "Update all nodes"
+      }
+    },
+    "update": {
+      "firmware": {
+        "name": "Firmware"
+      }
     }
   },
   "issues": {
@@ -308,6 +318,14 @@
     "room_properties_incompatible": {
       "title": "Room Properties: API not compatible",
       "description": "Room Properties has the compatible API version {compatible}, Lüftungsknoten needs {expected_compatible}. Lüftungsknoten no longer asks Room Properties and keeps working with the room data saved last (thermostat, windows); the nodes are no longer offered there. Please update Lüftungsknoten."
+    },
+    "firmware_update_failed": {
+      "title": "Firmware update of {node} failed",
+      "description": "The update stopped at {node}. Nodes still waiting were not changed. Check whether {node} is connected and look at the firmware tasks in the ESPHome Device Builder, then start the update again. This notice disappears with the next update."
+    },
+    "firmware_build_failed": {
+      "title": "Firmware update did not start",
+      "description": "The firmware could not be built, no node was changed. Look at the firmware tasks in the ESPHome Device Builder, then start the update again. This notice disappears with the next update."
     }
   },
   "selector": {
@@ -330,6 +348,47 @@
         "auto_only": "Automatic mode only",
         "always": "Always"
       }
+    }
+  },
+  "exceptions": {
+    "firmware_already_running": {
+      "message": "An update of this node is already running or waiting."
+    },
+    "firmware_no_file": {
+      "message": "The ESPHome Device Builder has no file for the nodes (project eigenbau.luefterknoten). Import the bundle there first."
+    },
+    "firmware_config_invalid": {
+      "message": "The file of the nodes in the ESPHome Device Builder has errors. Validate it there."
+    },
+    "firmware_builder_unreachable": {
+      "message": "The ESPHome Device Builder does not answer. If an upload was running, check it there."
+    },
+    "firmware_placeholders": {
+      "message": "secrets.yaml in the ESPHome Device Builder still contains the placeholders. A node would not find its network with this firmware, so nothing was installed."
+    },
+    "firmware_build_error": {
+      "message": "Building the firmware failed or was cancelled. No node was changed. Details are in the ESPHome Device Builder under the firmware tasks."
+    },
+    "firmware_node_offline": {
+      "message": "{node} is not connected, so it was not updated."
+    },
+    "firmware_node_too_old": {
+      "message": "{node} runs firmware below 2.12.0. Update it once with its own ESPHome file first."
+    },
+    "firmware_upload_error": {
+      "message": "Installing on {node} failed or was cancelled. Details are in the ESPHome Device Builder under the firmware tasks."
+    },
+    "firmware_node_not_back": {
+      "message": "{node} did not report back with the new firmware within 5 minutes."
+    },
+    "firmware_not_started": {
+      "message": "The update was stopped before this node's turn. It was not changed."
+    },
+    "firmware_unexpected": {
+      "message": "The update stopped unexpectedly. Details are in the Home Assistant log."
+    },
+    "firmware_nothing_to_do": {
+      "message": "All connected nodes are up to date."
     }
   }
 }

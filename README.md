@@ -4,8 +4,9 @@ Home-Assistant-Integration (Custom Component, HACS) für die
 [Lüftungsknoten](https://github.com/themicro1/Lueftungsknoten) – ESPHome-Knoten (ESP32-C6, Thread, RS-485), die
 dezentrale inVENTer-Lüfter mit Wärmerückgewinnung steuern.
 
-> **Status: 0.9.2 (Diagnosekarte).** Senden, Entitäten und Einrichtung laufen mit einem echten Knoten
-> (Firmware 2.12.0). Das Hinzufügen über „Entdeckt“ ist mit nachgebildeten Knoten geprüft.
+> **Status: 0.10.0 (Firmware-Updates).** Senden, Entitäten und Einrichtung laufen mit einem echten Knoten
+> (Firmware 2.12.0). Das Hinzufügen über „Entdeckt“ und das Firmware-Update sind mit nachgebildeten Knoten geprüft,
+> aber noch nicht an einem echten.
 > Bis zum Umstieg übernimmt eine Automation die Aufgabe: [`beispiele/uebergang-automation.yaml`](beispiele/uebergang-automation.yaml).
 
 ## Aufgabe
@@ -90,6 +91,36 @@ gespeichert und gilt auch ohne Home Assistant.
   Fehlermeldungen und keine Entitäten.
 - Nach einer Änderung an Typ oder Sensoren startet der Knoten von selbst neu.
 - Die ESPHome-Aktionen dahinter (`esphome.<knoten>_einstellen` …) prüft Home Assistant nicht auf Adminrechte.
+
+## Firmware aktualisieren
+
+Alle Knoten nutzen eine gemeinsame ESPHome-Datei. Ohne Zielangabe spielt der ESPHome Device Builder sie nur auf den
+ersten Knoten, den er findet. Die Integration nennt ihm für jeden Knoten das Ziel:
+
+1. Neues Bundle wie bisher in den **ESPHome Device Builder** importieren (Zusatz „ESPHome Device Builder“ mit
+   eingeschalteter Home-Assistant-Anbindung, das ist die Vorgabe).
+2. Jeder Knoten zeigt unter **Firmware** die installierte und die neue Version, auch unter Einstellungen → Updates. Die
+   Integration sieht alle 30 Minuten nach, mit „Nach Updates suchen“ sofort.
+3. **Installieren** an einem Knoten oder **Alle Knoten aktualisieren** am Gerät „Lüftung“.
+
+- **Nichts geschieht von selbst.** Gebaut und aufgespielt wird nur, wenn du es startest.
+- **Reihenfolge:** Gebaut wird einmal je Durchlauf, danach kommt ein Knoten nach dem anderen dran, der Koordinator
+  zuletzt. Das Attribut `schritt` zeigt, was gerade läuft.
+- **Kontrolle:** Der nächste Knoten beginnt erst, wenn sich der vorige mit der neuen Version zurückgemeldet hat. Bei einem
+  Fehler stoppt der Durchlauf, wartende Knoten bleiben unverändert, und ein Reparatur-Hinweis nennt den Knoten.
+- **Abbrechen:** den laufenden Auftrag im Device Builder abbrechen; damit endet der ganze Durchlauf.
+- **Platzhalter:** Steht in der `secrets.yaml` des Device Builders noch ein Platzhalter aus dem Bundle, wird nichts
+  aufgespielt, weil der Knoten sonst sein Netz nicht mehr fände.
+- **Welche Datei:** `lueftungsknoten.yaml`; heißt sie anders, die Datei mit dem Projekt `eigenbau.luefterknoten` und MAC im
+  Namen.
+- **Knoten unter 2.12.0** zeigen die neue Version nur an. Sie brauchen den
+  [Umstieg](https://github.com/themicro1/Lueftungsknoten/blob/main/docs/inbetriebnahme.md#umstieg-von-211x) mit ihrer
+  bisherigen Datei.
+- Verglichen wird die Version der Lüftungsknoten-Firmware. Ein neues ESPHome allein oder eine geänderte Vorgabe in der
+  Datei erscheint nicht als Update; dafür im Device Builder mit Zielangabe installieren.
+
+Ohne Device Builder bleibt die neue Version unbekannt, alles andere läuft normal. Während des Neustarts steht der Lüfter
+kurz; die übrigen Knoten laufen weiter.
 
 ## Zonen und Stockwerke
 
@@ -177,6 +208,8 @@ Eigene Entitäten nur dort, wo sie etwas zusammenfassen; die Werte der Knoten ko
 | Lüftung | Knoten verbunden | Anzahl; Attribute: gesamt, mit Raumlogik, Knotenliste |
 | Lüftung | Warnung | Problem im Haus; Attribut `warnungen` |
 | Lüftung | Letzte Sendung | Zeitpunkt (Diagnose) |
+| Lüftung | Alle Knoten aktualisieren | Taste, nur verfügbar, wenn es [Updates](#firmware-aktualisieren) gibt |
+| Knoten | Firmware | installierte und neue Version, Installieren |
 | Lüftung Zone *Name* | Koordinator | Knotenname des Koordinators |
 | Lüftung Zone *Name* | Luftbilanz, Teilnehmer, Stärke | vom Koordinator des Busses |
 | Lüftung Zone *Name* | Adresskonflikt | ein Knoten der Zone meldet einen |
