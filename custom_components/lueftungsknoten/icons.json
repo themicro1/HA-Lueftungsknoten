@@ -8,6 +8,9 @@
       "participants": { "default": "mdi:account-group" },
       "floor_strength": { "default": "mdi:fan-speed-2" }
     },
+    "button": {
+      "update_all": { "default": "mdi:cloud-upload" }
+    },
     "binary_sensor": {
       "address_conflict": { "default": "mdi:numeric-off" },
       "bus_problem": { "default": "mdi:lan-disconnect" }

@@ -10,6 +10,7 @@ from homeassistant.core import HomeAssistant
 
 from .const import ACTION_CONFIG, ACTION_DIAGNOSE
 from .entries import is_node_entry, loaded_hub, node_options
+from .firmware import DATA_FIRMWARE
 
 if TYPE_CHECKING:
     from . import LueftungsConfigEntry
@@ -71,11 +72,13 @@ async def async_get_config_entry_diagnostics(
                 "diagnosepuffer": buffers.get(node.mac),
             }
         )
+    firmware = hass.data[DATA_FIRMWARE].firmware
     return {
         "optionen": {
             "outdoor_temperature": hub.outdoor_temperature,
             "outdoor_humidity": hub.outdoor_humidity,
         },
+        "firmware": {"datei": firmware.configuration, "version": firmware.version} if firmware else None,
         "letzte_sendung": hub.last_send.isoformat() if hub.last_send else None,
         "zonen": {
             zone["key"]: {

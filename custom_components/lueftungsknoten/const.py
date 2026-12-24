@@ -6,7 +6,7 @@ from datetime import timedelta
 from typing import Final
 
 DOMAIN: Final = "lueftungsknoten"
-VERSION: Final = "0.9.2"
+VERSION: Final = "0.10.0"
 
 # Optionen
 CONF_OUTDOOR_TEMPERATURE: Final = "outdoor_temperature"
@@ -72,5 +72,8 @@ WARN_MULTIPLE_COORDINATORS: Final = "multiple_coordinators"
 
 # Warnungen, die nur informieren (kein Problem-Zustand)
 INFO_WARNINGS: Final = frozenset({WARN_FIRMWARE})
+
+# Dispatcher: Zustand im Hub hat sich geändert (für Entitäten an den Einträgen der Knoten)
+SIGNAL_UPDATED: Final = f"{DOMAIN}_updated"
 
 CARD_URL: Final = "/lueftungsknoten/lueftungsknoten-card.js"

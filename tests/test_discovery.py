@@ -177,7 +177,8 @@ async def test_import_from_house_entry(hass: HomeAssistant, connected: bool) -> 
     assert set(house.runtime_data.nodes) == {MAC_A, MAC_B}
     assert hass.states.get(old.entity_id).state != "unavailable"
     devices = {a.device_id, _device(hass, MAC_A).id}
-    assert {e.entity_id for i in devices for e in er.async_entries_for_device(ent_reg, i)} == esphome
+    entities = [e for i in devices for e in er.async_entries_for_device(ent_reg, i)]
+    assert {e.entity_id for e in entities if e.platform == "esphome"} == esphome
     assert bool(calls_of(a, "anwesenheit")) is connected
 
     # noch einmal starten: nichts doppelt
@@ -238,7 +239,7 @@ async def test_entities_at_own_device(hass: HomeAssistant, end: str) -> None:
     def at(device_id: str) -> dict[str, str]:
         found = er.async_entries_for_device(ent_reg, device_id, include_disabled_entities=True)
         assert all(e.disabled_by is None for e in found)
-        return {e.id: e.entity_id for e in found}
+        return {e.id: e.entity_id for e in found if e.platform == "esphome"}
 
     await _settle(hass)
     own = _device(hass, MAC_A).id

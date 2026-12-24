@@ -13,10 +13,12 @@ from homeassistant.helpers.typing import ConfigType
 from .const import CARD_URL, CONF_NODES, DOMAIN, HOUSE_SCOPE, VERSION
 from .entity import async_register_house
 from .entries import async_import_nodes, async_setup_node_device, is_node_entry
+from .firmware import DATA_FIRMWARE, FirmwareManager
 from .hub import LueftungsHub
 from .websocket import async_register_websocket
 
-PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.SENSOR]
+PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.BUTTON, Platform.SENSOR]
+NODE_PLATFORMS: list[Platform] = [Platform.UPDATE]
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
@@ -25,7 +27,8 @@ type LueftungsConfigEntry = ConfigEntry[LueftungsHub]
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Websocket-Befehle und Lovelace-Karte bereitstellen."""
+    """Websocket-Befehle, Lovelace-Karte und Firmware-Updates bereitstellen."""
+    hass.data[DATA_FIRMWARE] = FirmwareManager(hass)
     async_register_websocket(hass)
     await _async_register_card(hass)
     return True
@@ -47,9 +50,13 @@ async def _async_register_card(hass: HomeAssistant) -> None:
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: LueftungsConfigEntry) -> bool:
-    """Haus: Hub starten und Plattformen laden. Knoten: Gerät anlegen; der Hub bemerkt den Eintrag selbst."""
+    """Haus: Hub starten und Plattformen laden. Knoten: Gerät und Update-Entität anlegen.
+
+    Den Eintrag eines Knotens bemerkt der Hub selbst.
+    """
     if is_node_entry(entry):
         async_setup_node_device(hass, entry)
+        await hass.config_entries.async_forward_entry_setups(entry, NODE_PLATFORMS)
         return True
     hub = LueftungsHub(hass, entry)
     await hub.async_setup()
@@ -86,7 +93,7 @@ async def async_remove_config_entry_device(
 async def async_unload_entry(hass: HomeAssistant, entry: LueftungsConfigEntry) -> bool:
     """Entry entladen."""
     if is_node_entry(entry):
-        return True
+        return await hass.config_entries.async_unload_platforms(entry, NODE_PLATFORMS)
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unloaded:
         await entry.runtime_data.async_unload()

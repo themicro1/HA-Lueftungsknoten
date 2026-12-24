@@ -298,6 +298,16 @@
       "bus_problem": {
         "name": "Busproblem"
       }
+    },
+    "button": {
+      "update_all": {
+        "name": "Alle Knoten aktualisieren"
+      }
+    },
+    "update": {
+      "firmware": {
+        "name": "Firmware"
+      }
     }
   },
   "issues": {
@@ -308,6 +318,14 @@
     "room_properties_incompatible": {
       "title": "Raumeigenschaften: API nicht kompatibel",
       "description": "Raumeigenschaften hat die kompatible API-Version {compatible}, Lüftungsknoten braucht {expected_compatible}. Lüftungsknoten fragt Raumeigenschaften nicht mehr ab und arbeitet mit den zuletzt gespeicherten Raumdaten (Thermostat, Fenster) weiter; die Knoten werden dort nicht mehr angeboten. Bitte Lüftungsknoten aktualisieren."
+    },
+    "firmware_update_failed": {
+      "title": "Firmware-Update von {node} fehlgeschlagen",
+      "description": "Das Update hat bei {node} gestoppt. Noch wartende Knoten wurden nicht verändert. Prüfe, ob {node} verbunden ist, und sieh im ESPHome Device Builder unter den Firmware-Aufgaben nach. Starte das Update danach neu. Dieser Hinweis verschwindet mit dem nächsten Update."
+    },
+    "firmware_build_failed": {
+      "title": "Firmware-Update nicht gestartet",
+      "description": "Die Firmware ließ sich nicht bauen, kein Knoten wurde verändert. Sieh im ESPHome Device Builder unter den Firmware-Aufgaben nach und starte das Update danach neu. Dieser Hinweis verschwindet mit dem nächsten Update."
     }
   },
   "selector": {
@@ -330,6 +348,47 @@
         "auto_only": "Nur Automatik",
         "always": "Immer"
       }
+    }
+  },
+  "exceptions": {
+    "firmware_already_running": {
+      "message": "Für diesen Knoten läuft oder wartet schon ein Update."
+    },
+    "firmware_no_file": {
+      "message": "Im ESPHome Device Builder liegt keine Datei für die Knoten (Projekt eigenbau.luefterknoten). Importiere dort zuerst das Bundle."
+    },
+    "firmware_config_invalid": {
+      "message": "Die Datei der Knoten im ESPHome Device Builder ist fehlerhaft. Prüfe sie dort."
+    },
+    "firmware_builder_unreachable": {
+      "message": "Der ESPHome Device Builder antwortet nicht. Lief gerade ein Aufspielen, sieh dort nach."
+    },
+    "firmware_placeholders": {
+      "message": "Die secrets.yaml im ESPHome Device Builder enthält noch die Platzhalter. Ein Knoten fände mit dieser Firmware sein Netz nicht, darum wurde nichts aufgespielt."
+    },
+    "firmware_build_error": {
+      "message": "Das Bauen der Firmware ist fehlgeschlagen oder wurde abgebrochen. Kein Knoten wurde verändert. Einzelheiten stehen im ESPHome Device Builder unter den Firmware-Aufgaben."
+    },
+    "firmware_node_offline": {
+      "message": "{node} ist nicht verbunden und wurde nicht aktualisiert."
+    },
+    "firmware_node_too_old": {
+      "message": "{node} hat eine Firmware unter 2.12.0. Aktualisiere ihn zuerst einmal mit seiner eigenen ESPHome-Datei."
+    },
+    "firmware_upload_error": {
+      "message": "Das Aufspielen auf {node} ist fehlgeschlagen oder wurde abgebrochen. Einzelheiten stehen im ESPHome Device Builder unter den Firmware-Aufgaben."
+    },
+    "firmware_node_not_back": {
+      "message": "{node} hat sich nicht innerhalb von 5 Minuten mit der neuen Firmware zurückgemeldet."
+    },
+    "firmware_not_started": {
+      "message": "Das Update wurde gestoppt, bevor dieser Knoten an der Reihe war. Er wurde nicht verändert."
+    },
+    "firmware_unexpected": {
+      "message": "Das Update wurde unerwartet abgebrochen. Einzelheiten stehen im Protokoll von Home Assistant."
+    },
+    "firmware_nothing_to_do": {
+      "message": "Alle verbundenen Knoten sind aktuell."
     }
   }
 }

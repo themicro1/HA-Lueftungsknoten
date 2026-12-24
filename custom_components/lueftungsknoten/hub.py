@@ -30,7 +30,7 @@ from homeassistant.helpers import (
     floor_registry as fr,
 )
 from homeassistant.helpers.debounce import Debouncer
-from homeassistant.helpers.dispatcher import async_dispatcher_connect
+from homeassistant.helpers.dispatcher import async_dispatcher_connect, async_dispatcher_send
 from homeassistant.helpers.event import (
     async_track_state_change_event,
     async_track_time_interval,
@@ -59,6 +59,7 @@ from .const import (
     PRESENCE_COOLDOWN,
     REDISCOVER_COOLDOWN,
     SEND_INTERVAL,
+    SIGNAL_UPDATED,
     TEMPERATURE_DELTA,
     THREAD_LINK_QUALITY_WEAK,
     THREAD_RSSI_WEAK,
@@ -306,6 +307,7 @@ class LueftungsHub:
     def _notify(self) -> None:
         for update in list(self._listeners):
             update()
+        async_dispatcher_send(self.hass, SIGNAL_UPDATED)
 
     # ------------------------------------------------------------------ Ereignisse
 
