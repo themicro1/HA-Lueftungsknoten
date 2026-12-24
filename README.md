@@ -4,7 +4,7 @@ Home-Assistant-Integration (Custom Component, HACS) für die
 [Lüftungsknoten](https://github.com/themicro1/Lueftungsknoten) – ESPHome-Knoten (ESP32-C6, Thread, RS-485), die
 dezentrale inVENTer-Lüfter mit Wärmerückgewinnung steuern.
 
-> **Status: 0.9.1 (Diagnosekarte).** Senden, Entitäten und Einrichtung laufen mit einem echten Knoten
+> **Status: 0.9.2 (Diagnosekarte).** Senden, Entitäten und Einrichtung laufen mit einem echten Knoten
 > (Firmware 2.12.0). Das Hinzufügen über „Entdeckt“ ist mit nachgebildeten Knoten geprüft.
 > Bis zum Umstieg übernimmt eine Automation die Aufgabe: [`beispiele/uebergang-automation.yaml`](beispiele/uebergang-automation.yaml).
 
@@ -154,8 +154,8 @@ steht dort, welche Geräte es im Raum gibt und in welcher Entität ihre wichtige
 
 **API-Version:** Raumeigenschaften nennt eine Version „current“ (steigt mit jeder neuen oder geänderten
 Funktion) und „compatible“ (steigt nur, wenn etwas wegfällt oder sich anders verhält). Lüftungsknoten ist für
-current 4 / compatible 3 gebaut, also Raumeigenschaften ab 0.4.0. Beide zusammen aktualisieren und HA einmal neu
-starten; solange nur eine von beiden neu ist, gelten die gespeicherten Raumdaten.
+current 5 / compatible 3 gebaut, also Raumeigenschaften ab 0.4.3; 0.4.0 bis 0.4.2 laufen weiter, nur mit
+Warnung. Am besten beide zusammen aktualisieren und HA einmal neu starten.
 
 - **current weicht ab:** Warnung im Log und als Reparatur-Hinweis, sonst läuft alles normal.
 - **compatible passt nicht:** zusätzlich wird Raumeigenschaften nicht mehr abgefragt und die Knoten werden dort
