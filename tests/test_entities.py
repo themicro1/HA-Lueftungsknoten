@@ -184,7 +184,8 @@ async def test_existing_zone_entities_survive_update(hass: HomeAssistant) -> Non
         config_entry=entry,
     )
     assert await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
+    # Übernahme der Knoten aus 0.7 läuft im Hintergrund und lädt das Haus danach neu
+    await hass.async_block_till_done(wait_background_tasks=True)
     assert hass.states.get(old.entity_id).state == "X 1 LUEFTUNG 000001"
 
 
