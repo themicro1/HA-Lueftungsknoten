@@ -4,7 +4,7 @@ Home-Assistant-Integration (Custom Component, HACS) für die
 [Lüftungsknoten](https://github.com/themicro1/Lueftungsknoten) – ESPHome-Knoten (ESP32-C6, Thread, RS-485), die
 dezentrale inVENTer-Lüfter mit Wärmerückgewinnung steuern.
 
-> **Status: 0.10.0 (Firmware-Updates).** Senden, Entitäten und Einrichtung laufen mit einem echten Knoten
+> **Status: 0.10.1 (Firmware-Updates).** Senden, Entitäten und Einrichtung laufen mit einem echten Knoten
 > (Firmware 2.12.0). Das Hinzufügen über „Entdeckt“ und das Firmware-Update sind mit nachgebildeten Knoten geprüft,
 > aber noch nicht an einem echten.
 > Bis zum Umstieg übernimmt eine Automation die Aufgabe: [`beispiele/uebergang-automation.yaml`](beispiele/uebergang-automation.yaml).
@@ -109,8 +109,9 @@ ersten Knoten, den er findet. Die Integration nennt ihm für jeden Knoten das Zi
 - **Kontrolle:** Der nächste Knoten beginnt erst, wenn sich der vorige mit der neuen Version zurückgemeldet hat. Bei einem
   Fehler stoppt der Durchlauf, wartende Knoten bleiben unverändert, und ein Reparatur-Hinweis nennt den Knoten.
 - **Abbrechen:** den laufenden Auftrag im Device Builder abbrechen; damit endet der ganze Durchlauf.
-- **Platzhalter:** Steht in der `secrets.yaml` des Device Builders noch ein Platzhalter aus dem Bundle, wird nichts
-  aufgespielt, weil der Knoten sonst sein Netz nicht mehr fände.
+- **Schlüssel:** Nichts wird aufgespielt, wenn `thread_tlv` in der `secrets.yaml` des Device Builders noch der Platzhalter
+  ist (der Knoten fände sein Netz nicht mehr) oder wenn `api_key` nicht zu dem Schlüssel passt, mit dem Home Assistant
+  mit dem Knoten verbunden ist.
 - **Welche Datei:** `lueftungsknoten.yaml`; heißt sie anders, die Datei mit dem Projekt `eigenbau.luefterknoten` und MAC im
   Namen.
 - **Knoten unter 2.12.0** zeigen die neue Version nur an. Sie brauchen den

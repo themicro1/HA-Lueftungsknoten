@@ -325,7 +325,7 @@
     },
     "firmware_build_failed": {
       "title": "Firmware-Update nicht gestartet",
-      "description": "Die Firmware ließ sich nicht bauen, kein Knoten wurde verändert. Sieh im ESPHome Device Builder unter den Firmware-Aufgaben nach und starte das Update danach neu. Dieser Hinweis verschwindet mit dem nächsten Update."
+      "description": "Kein Knoten wurde verändert. Entweder ließ sich die Firmware nicht bauen, oder Datei und Schlüssel im ESPHome Device Builder passen nicht. Den genauen Grund nennt das Protokoll von Home Assistant. Behebe ihn und starte das Update danach neu. Dieser Hinweis verschwindet mit dem nächsten Update."
     }
   },
   "selector": {
@@ -363,8 +363,8 @@
     "firmware_builder_unreachable": {
       "message": "Der ESPHome Device Builder antwortet nicht. Lief gerade ein Aufspielen, sieh dort nach."
     },
-    "firmware_placeholders": {
-      "message": "Die secrets.yaml im ESPHome Device Builder enthält noch die Platzhalter. Ein Knoten fände mit dieser Firmware sein Netz nicht, darum wurde nichts aufgespielt."
+    "firmware_placeholder": {
+      "message": "Der Eintrag thread_tlv in der secrets.yaml des ESPHome Device Builders ist noch der Platzhalter. Ein Knoten fände mit dieser Firmware sein Netz nicht, darum wurde nichts aufgespielt."
     },
     "firmware_build_error": {
       "message": "Das Bauen der Firmware ist fehlgeschlagen oder wurde abgebrochen. Kein Knoten wurde verändert. Einzelheiten stehen im ESPHome Device Builder unter den Firmware-Aufgaben."
@@ -389,6 +389,9 @@
     },
     "firmware_nothing_to_do": {
       "message": "Alle verbundenen Knoten sind aktuell."
+    },
+    "firmware_key_differs": {
+      "message": "Der API-Schlüssel im ESPHome Device Builder (api_key in secrets.yaml) ist ein anderer als der, mit dem Home Assistant mit {node} verbunden ist. Das Aufspielen würde scheitern oder die Verbindung trennen, darum wurde nichts verändert."
     }
   }
 }

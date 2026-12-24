@@ -11,6 +11,7 @@ import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
+import hashlib
 import logging
 from typing import Any
 
@@ -30,7 +31,7 @@ PROJECT = "eigenbau.luefterknoten"  # esphome: project: name
 SHARED_FILE = "lueftungsknoten.yaml"  # so heißt die gemeinsame Datei im Bundle
 INCLUDED_FILE = "lueftung.yaml"  # von ihr eingebunden; für sich gültig, aber ohne die Anpassungen des Nutzers
 # Platzhalter aus dem Bundle: Damit fände ein Knoten nach dem Aufspielen kein Netz mehr
-PLACEHOLDERS = ("0e080000000000000000", "UExBVFpIQUxURVItQklUVEUtRVJTRVRaRU4tMDAwMCE=")
+PLACEHOLDER_TLV = "0e080000000000000000"
 
 CHECK_INTERVAL = 30 * 60.0  # s; jede Prüfung löst im Device Builder ein "esphome config" aus
 RETRY_INTERVAL = 5 * 60.0  # s, solange keine Datei gefunden ist (z. B. Device Builder startet noch)
@@ -66,7 +67,8 @@ class Firmware:
 
     configuration: str  # Dateiname
     version: str
-    placeholders: bool  # secrets.yaml enthält noch die Platzhalter
+    placeholder: bool  # thread_tlv in secrets.yaml ist noch der Platzhalter
+    key_hash: str  # Prüfsumme des API-Schlüssels, nur zum Vergleichen
 
 
 def get_dashboard(hass: HomeAssistant) -> Any | None:
@@ -78,6 +80,10 @@ def get_dashboard(hass: HomeAssistant) -> Any | None:
     return async_get_dashboard(hass)
 
 
+def _key_hash(key: Any) -> str:
+    return hashlib.sha256(str(key or "").encode()).hexdigest()
+
+
 def _parse_config(configuration: str, config: dict[str, Any] | None) -> Firmware | None:
     """Projekt und Version aus der aufgelösten Datei. Sie enthält Secrets: nichts davon behalten/loggen."""
     esphome = (config or {}).get("esphome") or {}
@@ -86,11 +92,22 @@ def _parse_config(configuration: str, config: dict[str, Any] | None) -> Firmware
         return None
     if parse_version(version := str(project.get("version"))) is None:
         return None
-    secrets = (
-        (config.get("openthread") or {}).get("tlv"),
-        ((config.get("api") or {}).get("encryption") or {}).get("key"),
+    return Firmware(
+        configuration,
+        version,
+        (config.get("openthread") or {}).get("tlv") == PLACEHOLDER_TLV,
+        _key_hash(((config.get("api") or {}).get("encryption") or {}).get("key")),
     )
-    return Firmware(configuration, version, any(secret in PLACEHOLDERS for secret in secrets))
+
+
+def _key_matches(hass: HomeAssistant, firmware: Firmware, mac: str) -> bool:
+    """Home Assistant spricht mit dem Knoten schon mit dem Schlüssel aus der Datei.
+
+    Sonst nähme der Knoten die Firmware nicht an oder wäre danach nicht mehr verbunden. Ob der Schlüssel der
+    Platzhalter ist, spielt keine Rolle: Ein Update ändert ihn dann nicht.
+    """
+    entry = hass.config_entries.async_entry_for_domain_unique_id(ESPHOME_DOMAIN, mac)
+    return entry is not None and _key_hash(entry.data.get("noise_psk")) == firmware.key_hash
 
 
 def _connected_address(hass: HomeAssistant, node: Node) -> str | None:
@@ -317,14 +334,21 @@ class FirmwareManager:
         self._set_firmware(firmware)
         if dashboard is None or firmware is None:
             raise FirmwareError("firmware_no_file")
-        if firmware.placeholders:
-            raise FirmwareError("firmware_placeholders")
+        if firmware.placeholder:
+            raise FirmwareError("firmware_placeholder")
+        for mac in self._queue:
+            self._check_key(firmware, mac)  # vor dem Bauen, das dauert lange
         self._step(self._queue, STEP_BUILDING)
         _LOGGER.info("Firmware %s wird gebaut", firmware.version)
         if not await self._async_job(dashboard.api.compile, BUILD_TIMEOUT, firmware.configuration):
             raise FirmwareError("firmware_build_error")
         self._step(self._queue, STEP_WAITING)
         return dashboard, firmware
+
+    def _check_key(self, firmware: Firmware, mac: str) -> None:
+        if not _key_matches(self.hass, firmware, mac):
+            node = discover_nodes(self.hass).get(mac)
+            raise FirmwareError("firmware_key_differs", node=node.name if node else mac[-8:])
 
     async def _async_job(self, job: Callable[..., Any], limit: float, *args: str) -> bool:
         """Auftrag im Device Builder; False bei Fehler, Abbruch dort oder Zeitüberschreitung."""
@@ -346,6 +370,7 @@ class FirmwareManager:
             raise FirmwareError("firmware_node_too_old", node=node.name)
         if (node.version(self.hass) or ()) >= wanted:
             return
+        self._check_key(firmware, mac)  # auch für Knoten, die erst nach dem Bauen dazukamen
         self._step([mac], STEP_UPLOADING)
         _LOGGER.info("Firmware %s wird auf %s aufgespielt", firmware.version, node.name)
         if not await self._async_job(dashboard.api.upload, UPLOAD_TIMEOUT, firmware.configuration, target):

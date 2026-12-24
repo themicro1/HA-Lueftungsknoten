@@ -325,7 +325,7 @@
     },
     "firmware_build_failed": {
       "title": "Firmware update did not start",
-      "description": "The firmware could not be built, no node was changed. Look at the firmware tasks in the ESPHome Device Builder, then start the update again. This notice disappears with the next update."
+      "description": "No node was changed. Either the firmware could not be built, or the file or key in the ESPHome Device Builder does not fit. The Home Assistant log names the exact reason. Fix it, then start the update again. This notice disappears with the next update."
     }
   },
   "selector": {
@@ -363,8 +363,8 @@
     "firmware_builder_unreachable": {
       "message": "The ESPHome Device Builder does not answer. If an upload was running, check it there."
     },
-    "firmware_placeholders": {
-      "message": "secrets.yaml in the ESPHome Device Builder still contains the placeholders. A node would not find its network with this firmware, so nothing was installed."
+    "firmware_placeholder": {
+      "message": "The entry thread_tlv in secrets.yaml of the ESPHome Device Builder is still the placeholder. A node would not find its network with this firmware, so nothing was installed."
     },
     "firmware_build_error": {
       "message": "Building the firmware failed or was cancelled. No node was changed. Details are in the ESPHome Device Builder under the firmware tasks."
@@ -389,6 +389,9 @@
     },
     "firmware_nothing_to_do": {
       "message": "All connected nodes are up to date."
+    },
+    "firmware_key_differs": {
+      "message": "The API key in the ESPHome Device Builder (api_key in secrets.yaml) differs from the one Home Assistant uses to connect to {node}. Installing would fail or cut the connection, so nothing was changed."
     }
   }
 }

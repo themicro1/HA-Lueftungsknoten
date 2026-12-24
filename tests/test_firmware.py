@@ -24,7 +24,9 @@ MAC_B = "aa:bb:cc:00:00:02"
 MAC_C = "aa:bb:cc:00:00:03"
 
 
-def _config(version: str = "2.12.1", key: str = "geheim", **esphome: Any) -> dict[str, Any]:
+def _config(
+    version: str = "2.12.1", key: str = "geheim", tlv: str = "0e08ff", **esphome: Any
+) -> dict[str, Any]:
     return {
         "esphome": {
             "name": "lueftung",
@@ -33,7 +35,7 @@ def _config(version: str = "2.12.1", key: str = "geheim", **esphome: Any) -> dic
             **esphome,
         },
         "api": {"encryption": {"key": key}},
-        "openthread": {"tlv": "0e08ff"},
+        "openthread": {"tlv": tlv},
     }
 
 
@@ -96,6 +98,8 @@ async def _setup(
     for mac, role, version in nodes:
         name = f"lueftung-{mac.replace(':', '')[-6:]}"
         builder.nodes[f"{name}.local"] = add_node(hass, name, mac, role=role, version=version)
+        esphome = hass.config_entries.async_entry_for_domain_unique_id("esphome", mac)
+        hass.config_entries.async_update_entry(esphome, data={**esphome.data, "noise_psk": "geheim"})
     entry = await setup_integration(hass)
     await hass.data[fw.DATA_FIRMWARE].async_check()
     await hass.async_block_till_done()
@@ -200,7 +204,8 @@ async def test_stops_after_failure(hass: HomeAssistant, builder: FakeBuilder, ki
     ("change", "key"),
     [
         ({"build_ok": False}, "firmware_build_error"),
-        ({"files": {"lueftungsknoten.yaml": _config(key=fw.PLACEHOLDERS[1])}}, "firmware_placeholders"),
+        ({"files": {"lueftungsknoten.yaml": _config(tlv=fw.PLACEHOLDER_TLV)}}, "firmware_placeholder"),
+        ({"files": {"lueftungsknoten.yaml": _config(key="anders")}}, "firmware_key_differs"),
         ({"files": {}}, "firmware_no_file"),
         (
             {"files": {"lueftungsknoten.yaml": aiohttp.ClientConnectionError(), "lueftung.yaml": _config()}},
@@ -220,7 +225,7 @@ async def test_stops_after_failure(hass: HomeAssistant, builder: FakeBuilder, ki
 async def test_nothing_uploaded(
     hass: HomeAssistant, builder: FakeBuilder, change: dict[str, Any], key: str
 ) -> None:
-    """Bau scheitert, Platzhalter-Secrets, keine oder fehlerhafte Datei: kein Knoten wird angefasst."""
+    """Bau scheitert, Schlüssel oder Datei passen nicht: kein Knoten wird angefasst."""
     _, updates = await _setup(hass, builder, (MAC_A, "Koordinator", "2.12.0"))
     for name, value in change.items():
         setattr(builder, name, value)
@@ -273,11 +278,22 @@ async def test_file_choice(hass: HomeAssistant, builder: FakeBuilder) -> None:
     }
     await _setup(hass, builder, (MAC_A, "Koordinator", "2.12.0"))
     manager = hass.data[fw.DATA_FIRMWARE]
-    assert manager.firmware == fw.Firmware("haus.yaml", "2.13.0", False)
+    assert manager.firmware == fw.Firmware("haus.yaml", "2.13.0", False, fw._key_hash("geheim"))
 
     builder.files["haus.yaml"] = aiohttp.ClientConnectionError()
     await manager.async_check()
     assert manager.firmware.version == "2.13.0"
+
+
+async def test_placeholder_key_in_use(hass: HomeAssistant, builder: FakeBuilder) -> None:
+    """Läuft der Knoten schon mit dem Platzhalter als API-Schlüssel, hindert der das Update nicht."""
+    key = "UExBVFpIQUxURVItQklUVEUtRVJTRVRaRU4tMDAwMCE="
+    builder.files = {"lueftungsknoten.yaml": _config(key=key)}
+    _, updates = await _setup(hass, builder, (MAC_A, "Koordinator", "2.12.0"))
+    esphome = hass.config_entries.async_entries("esphome")[0]
+    hass.config_entries.async_update_entry(esphome, data={**esphome.data, "noise_psk": key})
+    await _install(hass, updates[MAC_A])
+    assert [job[0] for job in builder.jobs] == ["compile", "upload"]
 
 
 async def test_without_builder(hass: HomeAssistant) -> None:
